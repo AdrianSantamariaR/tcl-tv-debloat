@@ -386,3 +386,26 @@ test('state filter, clear selection and unreviewed firmware notice work cleanly'
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('per-package undo on a saved apply journal requests restore_preview for only that package', async () => {
+  const pkgChange = { package: 'com.example.optional', label: 'Optional content app', before: 0, after: 3, action: 'disable', outcome: 'successful', features: ['Content'] };
+  const journal = { ...preview([pkgChange], []), status: 'complete', recovery_status: 'verified', device: { serial: 'simulated-tv', manufacturer: 'TCL', model: 'Simulated', android: '12', active_user: '0', fingerprint: 'test/build' } };
+  const fresh = snapshot([]);
+  const restorePreview = { ...preview([{ ...pkgChange, before: 3, after: 0, action: 'restore', outcome: 'pending' }], []), id: 'restore-one', mode: 'restore', source_plan_id: journal.id };
+  const flow = {
+    ['plans/' + journal.id]: journal,
+    scan: { id: 'scan-job' },
+    'jobs/scan-job': completedJob(fresh),
+    restore_preview: { id: 'rp-job' },
+    'jobs/rp-job': completedJob(restorePreview)
+  };
+  const { page, calls, errors } = await openApp(null, preview(), [journal], flow);
+  await page.locator('#history button').first().click();
+  await page.locator('#result-details > summary').click();
+  await page.locator('button[data-undo-package="com.example.optional"]').click();
+  await page.waitForFunction(() => document.getElementById('plan-title').textContent.includes('Review what to undo'));
+  const rp = calls.find(c => c.operation === 'restore_preview');
+  assert.deepEqual(rp.payload, { inventory_id: fresh.id, source_plan_id: journal.id, packages: ['com.example.optional'] });
+  assert.deepEqual(errors, []);
+  await page.close();
+});

@@ -328,6 +328,12 @@ function showPlan(value) {
       const description = reviewing ? (restoring ? 'Restore original state: ' + (stateNames[c.after] || 'recorded') + '.' : 'This app is unavailable while disabled. Its data stays on the TV.') : c.outcome === 'successful' ? (restoring ? 'Original state restored and checked.':'Disabled and checked.') : 'Result: ' + c.outcome;
       row.append(el('p',description,'impact-note'));
       if (reviewing && !restoring && c.reason) row.append(el('p',c.reason));
+      if (!reviewing && canUndo(value)) {
+        const undoOne = el('button', 'Undo this app', 'ghost sm');
+        undoOne.dataset.undoPackage = c.package;
+        undoOne.addEventListener('click', async () => { try { await prepareUndo(value.id, [c.package]); } catch (problem) { error(problem); } });
+        row.append(undoOne);
+      }
     }
     else { const line = el('p', undefined, 'transition'); line.append(el('span',settingState(c.before),'state-chip'),el('span',' → ','state-arrow'),el('span',settingState(c.after),'state-chip to')); if (!reviewing) line.append(el('span',' · ' + c.outcome)); row.append(line); }
     row.append(el('small',c.features?.length ? 'Affects: ' + c.features.join(', ') : 'Impact unknown; review the evidence.'));
@@ -470,10 +476,12 @@ bind('download-profile-draft-banner','click',downloadProfileDraft);
 bind('preview','click',async () => { const payload = {inventory_id:inventory.id,selection}; if (privacySelection.size) payload.privacy_selection = [...privacySelection]; const p = await operation('preview',payload); showPlan(p); await historyList(); $('plan-title').focus({preventScroll:true}); });
 bind('execute','click',async () => { if (setupNeedsScan(plan?.device.serial)) throw new Error('This TV needs a fresh complete scan after setup changed. Reconnect and scan before applying or restoring a saved preview.'); const result = await operation(plan.mode === 'restore' ? 'restore':'apply',{plan_id:plan.id}); selection = {}; privacySelection.clear(); invalidateSnapshot(result); showPlan(result); await historyList(); });
 bind('cancel','click',async () => { if (currentJob) { await api('jobs/' + currentJob + '/cancel',{}); stopRequested = true; $('cancel').disabled = true; $('progress-phase').textContent = 'Stop requested. Waiting for the current step to finish safely.'; } });
-async function prepareUndo(source) {
+async function prepareUndo(source, packages = null) {
   if (!source) throw new Error('Choose saved changes to undo first.');
   const journal = await api('plans/' + source); const inv = await scanSelected(journal.device.serial);
-  const result = await operation('restore_preview',{inventory_id:inv.id,source_plan_id:source}); $('history-details').open = false; showPlan(result);
+  const payload = {inventory_id:inv.id,source_plan_id:source};
+  if (Array.isArray(packages) && packages.length) payload.packages = packages;
+  const result = await operation('restore_preview',payload); $('history-details').open = false; showPlan(result);
 }
 bind('restore-preview','click',() => prepareUndo($('source-journal').value));
 bind('undo-latest','click',() => prepareUndo(resultJournal.id));

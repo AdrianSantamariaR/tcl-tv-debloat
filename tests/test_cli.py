@@ -126,3 +126,37 @@ class CliTests(unittest.TestCase):
             self.assertNotIn('hardware_id', draft)
             self.assertNotIn('serial', draft)
             self.assertEqual(draft['rules']['com.example.optional']['category'], 'review')
+
+    def test_cli_restore_package_subset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            adb, state_path = fake_adb(root, states={'com.example.optional': 0, 'com.example.second': 0, 'android': 0})
+            catalog = fixture_catalog()
+            catalog['profiles'][0]['rules']['com.example.second'] = {
+                'version_code': 7,
+                'version_name': '1.0',
+                'category': 'optional',
+                'reason': 'Second optional app',
+                'verification': 'observed',
+                'features': ['Extra'],
+            }
+            app = Application(adb, Store(root / 'data'), catalog, Rea())
+            inv = app.run('scan', {'serial': 'fixture-tv', 'deep': False})
+            plan = app.run(
+                'preview',
+                {
+                    'inventory_id': inv['id'],
+                    'selection': {'com.example.optional': 'disable', 'com.example.second': 'disable'},
+                },
+            )
+            journal = app.run('apply', {'plan_id': plan['id']})
+            journal_file = root / 'journal.json'
+            journal_file.write_text(json.dumps(journal), encoding='utf-8')
+            with patch('tcl_tv_debloat.cli.make_app', return_value=app), patch('sys.stdout', new_callable=io.StringIO):
+                self.assertEqual(
+                    main(['restore', '--journal', str(journal_file), '--packages', 'com.example.optional', '--yes']),
+                    0,
+                )
+            packages = json.loads(state_path.read_text(encoding='utf-8'))['packages']
+            self.assertEqual(packages['com.example.optional']['enabled'], 0)
+            self.assertEqual(packages['com.example.second']['enabled'], 3)

@@ -74,6 +74,7 @@ def main(argv=None):
     apply.add_argument('--out')
     restore = commands.add_parser('restore', help='Scan, preview and restore a saved apply journal')
     restore.add_argument('--journal', required=True)
+    restore.add_argument('--packages', nargs='+', help='Restore only the specified package names from the journal')
     restore.add_argument('--yes', action='store_true')
     restore.add_argument('--out')
     args = parser.parse_args(argv)
@@ -149,7 +150,10 @@ def main(argv=None):
             if command == 'restore':
                 journal = import_record(app, 'plans', args.journal)
                 inv = app.run('scan', {'serial': journal['device']['serial'], 'deep': False})
-                plan = app.run('restore_preview', {'inventory_id': inv['id'], 'source_plan_id': journal['id']})
+                restore_payload = {'inventory_id': inv['id'], 'source_plan_id': journal['id']}
+                if args.packages:
+                    restore_payload['packages'] = args.packages
+                plan = app.run('restore_preview', restore_payload)
             else:
                 plan = import_record(app, 'plans', args.plan)
             print(json.dumps(plan, indent=2))
