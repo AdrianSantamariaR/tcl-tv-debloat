@@ -155,6 +155,8 @@ class ServerTests(unittest.TestCase):
 
         status, _ = self.request('/?v=1')
         self.assertEqual(status, 200)
+        status, _ = self.request('/i18n.js')
+        self.assertEqual(status, 200)
 
         status, body = self.request(
             '/api/connect',

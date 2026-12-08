@@ -20,6 +20,7 @@ ASSETS = {
     '/index.html': 'index.html',
     '/app.js': 'app.js',
     '/validation.js': 'validation.js',
+    '/i18n.js': 'i18n.js',
     '/style.css': 'style.css',
     '/favicon.svg': 'favicon.svg',
     '/guide-debugging.svg': 'guide-debugging.svg',

@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a bug in TCL TV Debloat (CLI, browser UI, ADB parsing, or recovery).
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: tcl-tv-debloat version & OS
+      placeholder: e.g. 0.1.0 on Windows 11 / macOS 15 / Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: tv
+    attributes:
+      label: TV model & Android version (if applicable)
+      placeholder: e.g. TCL 55P6K, Android 12
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and steps to reproduce it. Remove any TV serials, launch tokens, or hardware IDs before posting.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or sanitized output
+      render: shell

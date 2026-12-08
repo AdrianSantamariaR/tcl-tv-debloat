@@ -467,3 +467,17 @@ test('permission radar pills filter installed apps and theme toggle persists', a
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('language toggle switches UI between English and Spanish cleanly', async () => {
+  const { page, errors } = await openApp(snapshot([]));
+  assert.equal(await page.locator('#choose-heading').innerText(), 'What would you like to do?');
+  await page.locator('#lang-toggle').click();
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'es');
+  assert.equal(await page.locator('#choose-heading').innerText(), '¿Qué quieres hacer?');
+  assert.equal(await page.locator('#lang-toggle').innerText(), 'EN');
+  await page.locator('#lang-toggle').click();
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+  assert.equal(await page.locator('#choose-heading').innerText(), 'What would you like to do?');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
