@@ -1,26 +1,29 @@
 # TCL TV Debloat
 
-A local tool to review TCL Google TV apps, disable supported optional packages, and reduce reviewed TCL reporting settings. Automatic recovery points let you restore the original recorded states.
+TCL TV Debloat is a local tool for TCL Google TV devices. It lets you examine installed apps, disable supported optional packages, and change reviewed TCL reporting settings. Automatic recovery points let you restore the recorded initial states.
 
-Runs on your computer through a browser or the command line, using ADB to communicate with the TV. No root, firmware flashing, account or hosted backend is required.
+The tool runs on your computer through a browser or the command line. It uses ADB to communicate with the TV. It does not require root access, firmware flashing, an account, or a remote server.
 
-**Public beta:** the first reviewed profile comes from a TCL 55P6K running Android 12. Other Google TV and Android TV devices can be inventoried if they support an authorized ADB connection; changing packages or reporting settings requires matching reviewed firmware and application versions.
+**Public beta:** The first reviewed profile is for a TCL 55P6K with Android 12. You can scan other Google TV and Android TV devices if they support an authorized ADB connection. Package and reporting changes require exact reviewed firmware and application versions.
 
-## What it does
+## Functions
 
-- **Review installed apps:** inspect package versions, enabled states, permissions, purpose and known feature impact.
-- **Disable optional apps:** use Android's `disable-user` operation for user 0, preserving installed packages and their data. Protected, unknown and unreviewed packages are blocked.
-- **Reduce supported TCL reporting:** change two reviewed BI and diagnostic settings while keeping core TV services enabled. This does not establish that all tracking has stopped.
-- **Save and verify recovery points:** check the saved original states before sending changes, verify each result, and retain a journal for undo or recovery after interruption.
-- **Inspect APKs with optional REA analysis:** add manifest and selected code evidence to the inventory. Standard scanning works without these extra tools.
+- **Examine installed apps:** View package versions, enabled states, permissions, purpose, and known feature impact.
+- **Disable optional apps:** Use Android `disable-user` for user 0. This keeps installed packages and their data on the TV. The tool blocks protected, unknown, and unreviewed packages.
+- **Reduce supported TCL reporting:** Change two reviewed BI and diagnostic settings. Core TV services stay enabled. This action does not prove that all tracking stopped.
+- **Save and verify recovery points:** Save initial states before changes. Verify each result. Keep a journal for undo or recovery after an interruption.
+- **Inspect APKs with optional REA analysis:** Add manifest and selected code evidence to the inventory. Standard scans work without these extra tools.
+- **Audit permissions and detect drift:** Summarize sensitive permissions, compare two scans for OTA or setting drift, and export sanitized Markdown reports or profile drafts.
 
-Recovery covers recorded app states and selected reporting settings. It is not a backup of accounts, app data or firmware, and cannot undo a factory reset. The project also provides manual guidance for Google privacy settings and using the TV without a Google account; it does not remove the account or reset the TV automatically.
+Recovery covers recorded app states and selected reporting settings. It does not back up accounts, app data, or firmware. It cannot undo a factory reset. The project gives manual steps for Google privacy settings and Basic TV setup. It does not remove your Google account or reset the TV automatically.
 
-## Getting started
+## Install and Start
 
-Install **Python 3.11 or later** and [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools). The `adb` command must be available on your PATH.
+Install **Python 3.11 or later** and [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools). Put `adb` on your PATH.
 
-Clone this repository and open its folder. On macOS or Linux:
+Clone this repository and open its directory.
+
+On macOS or Linux, run these commands:
 
 ```sh
 python3 -m venv .venv
@@ -29,7 +32,7 @@ python -m pip install .
 tcl-tv-debloat
 ```
 
-On Windows, use PowerShell:
+On Windows PowerShell, run these commands:
 
 ```powershell
 py -3 -m venv .venv
@@ -38,23 +41,28 @@ python -m pip install .
 tcl-tv-debloat
 ```
 
-The last command opens the local application in your browser. Installation does not connect to the TV or download optional analysis tools. There are no third-party Python runtime dependencies.
+The last command opens the local web interface in your browser. Installation does not connect to the TV or download optional analysis tools. The tool has zero third-party Python runtime dependencies.
 
-Enable the debugging option your TV supports, connect through ADB, and approve the authorization prompt on the TV. A scan reads the device without changing packages or settings. Select the functions you want to retain, review the proposed changes, then apply them. Saved journals provide restoration to the recorded original states.
+1. Turn on the ADB debugging option on your TV.
+2. Connect to the TV through ADB.
+3. Approve the authorization prompt on the TV.
+4. Run a read-only scan of the TV.
+5. Select the functions to keep and review the proposed changes.
+6. Apply the approved changes.
 
-See [setup and connection](docs/setup.md) for network connections, pairing and authorization.
+Saved journals let you restore the recorded initial states. Refer to [setup and connection](docs/setup.md) for network connections, pairing, and authorization.
 
-## Compatibility and safeguards
+## Compatibility and Safeguards
 
-A connection is enough to scan, but it is not enough to authorize changes. The tool checks the device identity, firmware, active Android user, selected application versions and current states before applying a plan. Failed recovery saving or validation blocks changes. Conflicting later states block restoration for review.
+An ADB connection lets you scan a TV. It does not authorize changes. Before applying a plan, the tool checks device identity, firmware, active Android user, application versions, and current states. A failed recovery save or check stops all changes. Conflicting later states stop restoration for review.
 
-The initial profile contains 142 packages observed on one TCL 55P6K. It has not been functionally tested through every selectable change. Similar model names do not establish compatibility, and no tool can guarantee that every TV feature will work after every change.
+The initial profile has 142 packages observed on one TCL 55P6K. Not every selectable change has full functional testing. Similar model names do not prove compatibility. No tool can guarantee that every TV feature works after every change.
 
-Read [compatibility and evidence](docs/compatibility.md) before making changes, and [apply, undo and recovery](docs/recovery.md) before relying on a recovery file.
+Read [compatibility and evidence](docs/compatibility.md) before you make changes. Read [apply, undo and recovery](docs/recovery.md) before you rely on a recovery file.
 
-## Command line
+## Command Line
 
-The CLI shares the browser's scan, preview, apply and recovery engine. Replace `YOUR_ADB_SERIAL` with an authorized device shown by `tcl-tv-debloat devices`:
+The CLI uses the same scan, preview, apply, and recovery engine as the browser. Replace `YOUR_ADB_SERIAL` with an authorized device from `tcl-tv-debloat devices`:
 
 ```sh
 tcl-tv-debloat doctor
@@ -63,29 +71,31 @@ tcl-tv-debloat devices
 tcl-tv-debloat scan --serial YOUR_ADB_SERIAL --out inventory.json
 ```
 
-Review a saved selection with `preview`, apply the saved plan with `apply`, compare two scans for before/after or OTA drift with `diff`, inspect saved journals with `history`, or restore an apply journal (or a specific subset of packages):
+Use `preview` to save a change plan. Use `apply` to run a saved plan. Use `diff`, `audit`, `report`, `history`, or `restore` for analysis and recovery:
 
 ```sh
 tcl-tv-debloat diff --before inventory-before.json --after inventory-after.json
+tcl-tv-debloat audit --inventory inventory.json
+tcl-tv-debloat report --inventory inventory.json --out report.md
 tcl-tv-debloat history
 tcl-tv-debloat restore --journal journal.json
 tcl-tv-debloat restore --journal journal.json --packages com.example.app
 ```
 
-To use or contribute a community firmware profile without leaking personal device identifiers, export a sanitized draft, place validated profiles in `~/.tcl-tv-debloat/profiles/`, and run `validate-catalog`:
+To create or validate a community firmware profile without personal device identifiers, put validated profiles in `~/.tcl-tv-debloat/profiles/` and run:
 
 ```sh
 tcl-tv-debloat export-profile --inventory inventory.json --out profile-draft.json
 tcl-tv-debloat validate-catalog
 ```
 
-Apply and restore ask for confirmation. See the [agent and CLI guide](docs/agent-guide.md) for the complete command sequence and a prompt you can give your coding agent.
+The `apply` and `restore` commands ask for confirmation. Refer to the [agent and CLI guide](docs/agent-guide.md) for the full command sequence.
 
-## Local data and privacy
+## Local Data and Privacy
 
-The application listens on `127.0.0.1`. Inventories, plans, recovery journals and optional evidence are stored in `~/.tcl-tv-debloat/`. Use `--data-dir PATH` before a subcommand to select another directory.
+The local server listens only on `127.0.0.1`. The tool stores inventories, plans, recovery journals, custom profiles, and optional evidence in `~/.tcl-tv-debloat/`. Use `--data-dir PATH` before a subcommand to select another directory.
 
-Keep the launch URL, exported inventories and recovery files private: they can contain session tokens or device identifiers. Preserve recovery journals across restarts and upgrades.
+Keep the launch URL, exported inventories, and recovery files private. They can contain session tokens or device identifiers. Keep recovery journals across restarts and upgrades.
 
 ## Documentation
 
@@ -96,18 +106,19 @@ Keep the launch URL, exported inventories and recovery files private: they can c
 - [Optional REA deep analysis](docs/deep-analysis.md)
 - [Agent and CLI guide](docs/agent-guide.md)
 - [Roadmap and contributions](docs/next-steps.md)
+- [Contributing guide](CONTRIBUTING.md)
 
-## Development and contributions
+## Development and Contributions
 
-Run the core tests or launch the app with a simulated TV:
+Run the unit tests or start the app with a simulated TV:
 
 ```sh
 python3 -m unittest discover -s tests -v
 python3 -m tests.serve_fake
 ```
 
-The simulated device cannot contact a real TV. Other scenarios are `--scenario unknown`, `failed-rea`, `partial` and `slow`.
+The simulated device does not contact a real TV. Available scenarios are `--scenario unknown`, `failed-rea`, `partial`, and `slow`.
 
-New firmware profiles need package versions, evidence and a clear record of what was tested. Do not infer compatibility from package names alone. Keep APKs, provider JARs, personal inventories, device identifiers, traffic captures and recovery journals out of commits.
+New firmware profiles require exact package versions, evidence, and a clear test record. Do not assume compatibility from package names alone. Do not commit APKs, provider JARs, personal inventories, device identifiers, traffic captures, or recovery journals.
 
-Original project code is [MIT licensed](LICENSE). External tools retain their own licenses. This project is independent of TCL, Google and REA.
+Original project code uses the [MIT license](LICENSE). External tools keep their own licenses. This project is independent of TCL, Google, and REA.
