@@ -1,54 +1,42 @@
 import unittest
 
-from tcl_tv_debloat.adb import PACKAGE
-from tcl_tv_debloat.inventory import load_catalog
-from tcl_tv_debloat.privacy import CONTROLS
-
-VALID_CATEGORIES = {'protected', 'optional', 'review'}
-FORBIDDEN_PROFILE_KEYS = {'hardware_id', 'serial', 'device_id', 'mac_address'}
+from tcl_tv_debloat.inventory import load_catalog, validate_catalog
 
 
 class CatalogAndProfileTests(unittest.TestCase):
-    def test_catalog_packages_have_valid_names_and_metadata(self):
+    def test_packaged_catalog_and_profiles_pass_validation(self):
         catalog = load_catalog()
-        self.assertEqual(catalog.get('schema_version'), 1)
-        packages = catalog.get('packages')
-        self.assertIsInstance(packages, dict)
-        self.assertGreater(len(packages), 0)
-        for name, entry in packages.items():
-            self.assertRegex(name, PACKAGE, f'Invalid catalog package name: {name}')
-            self.assertIsInstance(entry, dict)
-            self.assertIsInstance(entry.get('label'), str)
-            self.assertTrue(entry['label'].strip())
-            self.assertIsInstance(entry.get('purpose'), str)
-            self.assertTrue(entry['purpose'].strip())
-            if 'features' in entry:
-                self.assertIsInstance(entry['features'], list)
-            if 'protected' in entry:
-                self.assertIsInstance(entry['protected'], bool)
+        self.assertGreater(len(catalog.get('packages', {})), 0)
+        self.assertGreater(len(catalog.get('profiles', [])), 0)
+        self.assertEqual(validate_catalog(catalog), [])
 
-    def test_profiles_are_valid_and_free_of_device_identifiers(self):
-        catalog = load_catalog()
-        profiles = catalog.get('profiles', [])
-        self.assertGreater(len(profiles), 0)
-        for profile in profiles:
-            self.assertEqual(profile.get('schema_version'), 1)
-            for key in ('name', 'manufacturer', 'product', 'fingerprint'):
-                self.assertIsInstance(profile.get(key), str)
-                self.assertTrue(profile[key].strip(), f'Missing profile field: {key}')
-            self.assertEqual(
-                FORBIDDEN_PROFILE_KEYS.intersection(profile.keys()),
-                set(),
-                'Profile must not contain per-device identifiers',
-            )
-            for control_id in profile.get('privacy_controls', []):
-                self.assertIn(control_id, CONTROLS, f'Unknown privacy control in profile: {control_id}')
-            rules = profile.get('rules', {})
-            self.assertIsInstance(rules, dict)
-            self.assertGreater(len(rules), 0)
-            for pkg, rule in rules.items():
-                self.assertRegex(pkg, PACKAGE, f'Invalid profile rule package name: {pkg}')
-                self.assertIn(rule.get('category'), VALID_CATEGORIES, f'Invalid category for {pkg}')
-                self.assertIs(type(rule.get('version_code')), int)
-                self.assertIsInstance(rule.get('version_name'), str)
-                self.assertTrue(rule['version_name'].strip())
+    def test_validate_catalog_rejects_device_identifiers_and_unknown_privacy_controls(self):
+        bad = {
+            'schema_version': 1,
+            'packages': {'com.example.app': {'label': 'App', 'purpose': 'Test'}},
+            'profiles': [
+                {
+                    'schema_version': 1,
+                    'name': 'Bad profile',
+                    'manufacturer': 'TCL',
+                    'product': 'P6K',
+                    'fingerprint': 'TCL/P6K/test',
+                    'hardware_id': 'LEAKED-SERIAL',
+                    'privacy_controls': ['nonexistent_control'],
+                    'rules': {
+                        'com.example.app': {
+                            'category': 'invalid_cat',
+                            'version_code': 'not-an-int',
+                            'version_name': '',
+                        }
+                    },
+                }
+            ],
+        }
+        errors = validate_catalog(bad)
+        joined = '\n'.join(errors)
+        self.assertIn('hardware_id', joined)
+        self.assertIn('nonexistent_control', joined)
+        self.assertIn('invalid category', joined)
+        self.assertIn('version_code', joined)
+        self.assertIn('version_name', joined)

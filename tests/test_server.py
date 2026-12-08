@@ -140,10 +140,13 @@ class ServerTests(unittest.TestCase):
         from tcl_tv_debloat import __version__
         from tcl_tv_debloat.privacy import CONTROLS
 
-        status, body = self.request('/api/status')
+        status, body = self.request('/api/status?v=1')
         self.assertEqual(status, 200)
         self.assertEqual(body['version'], __version__)
         self.assertEqual(body['privacy_control_ids'], list(CONTROLS))
+
+        status, _ = self.request('/?v=1')
+        self.assertEqual(status, 200)
 
         status, body = self.request(
             '/api/connect',

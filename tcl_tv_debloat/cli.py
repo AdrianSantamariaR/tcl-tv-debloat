@@ -8,7 +8,7 @@ from pathlib import Path
 from . import __version__
 from .adb import Adb
 from .app import Application
-from .inventory import load_catalog
+from .inventory import load_catalog, validate_catalog
 from .privacy import CONTROLS
 from .rea import Rea, check_prerequisites
 from .store import Store
@@ -27,6 +27,8 @@ def read_json(path):
 
 def import_record(app, kind, path):
     r = read_json(path)
+    if 'id' not in r:
+        raise ValueError('Imported JSON record is missing an "id" field.')
     try:
         existing = app.store.load(kind, r['id'])
     except FileNotFoundError:
@@ -43,6 +45,8 @@ def main(argv=None):
     parser.add_argument('--data-dir', help='Private local data directory')
     commands = parser.add_subparsers(dest='command')
     commands.add_parser('doctor', help='Check standard and optional deep-analysis dependencies')
+    commands.add_parser('devices', help='List connected ADB devices and their authorization state')
+    commands.add_parser('validate-catalog', help='Validate packaged catalog.json and firmware profiles')
     serve = commands.add_parser('serve', help='Open the local browser wizard')
     serve.add_argument('--no-browser', action='store_true')
     serve.add_argument('--port', type=int, default=0)
@@ -68,8 +72,19 @@ def main(argv=None):
     restore.add_argument('--out')
     args = parser.parse_args(argv)
     try:
-        app = make_app(args.data_dir)
         command = args.command or 'serve'
+        if command == 'validate-catalog':
+            catalog = load_catalog()
+            errors = validate_catalog(catalog)
+            result = {
+                'valid': not errors,
+                'packages': len(catalog.get('packages', {})),
+                'profiles': len(catalog.get('profiles', [])),
+                'errors': errors,
+            }
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0 if not errors else 1
+        app = make_app(args.data_dir)
         if command == 'serve':
             from .server import serve as launch
 
@@ -77,6 +92,8 @@ def main(argv=None):
             return 0
         if command == 'doctor':
             result = check_prerequisites(app.adb, app.rea)
+        elif command == 'devices':
+            result = {'devices': app.adb.devices()}
         elif command == 'scan':
             result = app.run('scan', {'serial': args.serial, 'deep': args.deep})
         elif command in ('analyze', 'preview'):

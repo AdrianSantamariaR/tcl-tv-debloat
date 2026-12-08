@@ -117,7 +117,7 @@ class Rea:
                 raise FileNotFoundError(
                     'REA_CLI_PATH does not point to an existing rea.mjs. Check the path and restart the app.'
                 )
-            meta = json.loads((root / 'package.json').read_text())
+            meta = json.loads((root / 'package.json').read_text(encoding='utf-8'))
             v = probe([node or 'node', '--version'], self.env)
             if not node_compatible(v, meta['engines']['node']):
                 raise ValueError('Installed Node does not satisfy ' + meta['engines']['node'])

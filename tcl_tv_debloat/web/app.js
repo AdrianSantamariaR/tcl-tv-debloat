@@ -84,7 +84,11 @@ const stateNames = ['Default (0)', 'Enabled (1)', 'Disabled (2)', 'Disabled for 
 const categoryNames = {protected:'Protected', optional:'Optional · reviewed match', review:'Needs review', unknown:'Unknown'};
 function el(tag, text, className) { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; }
 const functionalChecks = new FunctionalChecks($('validation-panel'), el);
-function error(e) { $('error').textContent = (e.message || String(e)) + ' Open History to review any saved records.'; $('error').hidden = false; $('error').focus({preventScroll:true}); $('error').scrollIntoView({behavior:'instant',block:'center'}); }
+function error(e) {
+  const msg = e.message || String(e);
+  $('error').textContent = msg.includes('launch URL') ? msg : msg + ' Open History to review any saved records.';
+  $('error').hidden = false; $('error').focus({preventScroll:true}); $('error').scrollIntoView({behavior:'instant',block:'center'});
+}
 function clearError() { $('error').hidden = true; }
 function selectedCount() { return Object.keys(selection).length + privacySelection.size; }
 function changeCount(value) { return (value.changes?.length || 0) + (value.setting_changes?.length || 0); }
@@ -262,9 +266,14 @@ function renderPackages() {
     choice.append(label,select); row.append(description, status, choice);
     row.classList.toggle('selected', select.value === 'disable');
     const details = el('details'); details.append(el('summary','Permissions, versions and evidence'));
-    const data = {version_code:p.version_code, version_name:p.version_name, uid:p.uid, shared_uid:p.shared_uid, granted_permissions:p.granted_permissions, adb_requested_permissions:p.adb_requested_permissions, device_paths:p.device_paths, guidance_level:p.guidance_level, verification:p.verification, limitations:p.limitations, evidence:p.evidence};
-    for (const key of ['apk_sha256','declared_permissions','components','manifest','analysis']) if (key in p) data[key] = p[key];
-    details.append(el('pre',JSON.stringify(data,null,2))); row.append(details); $('packages').append(row);
+    const pre = el('pre'); details.append(pre);
+    details.addEventListener('toggle', () => {
+      if (!details.open || pre.textContent) return;
+      const data = {version_code:p.version_code, version_name:p.version_name, uid:p.uid, shared_uid:p.shared_uid, granted_permissions:p.granted_permissions, adb_requested_permissions:p.adb_requested_permissions, device_paths:p.device_paths, guidance_level:p.guidance_level, verification:p.verification, limitations:p.limitations, evidence:p.evidence};
+      for (const key of ['apk_sha256','declared_permissions','components','manifest','analysis']) if (key in p) data[key] = p[key];
+      pre.textContent = JSON.stringify(data,null,2);
+    });
+    row.append(details); $('packages').append(row);
   }
   updateSelection();
 }
@@ -349,7 +358,7 @@ async function historyList() {
 }
 function download(name, content) { const url = URL.createObjectURL(new Blob([content], {type:'text/plain'})); const anchor = el('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url),1000); }
 function bind(id,event,fn) { $(id).addEventListener(event,async e => { if (event === 'submit') e.preventDefault(); try { await fn(e); } catch (problem) { error(problem); } }); }
-bind('recheck','click',dependencies); bind('refresh-devices','click',async () => { const connected = await devices(); const target = connected.find(d => d.serial === pendingConnectionSerial && d.state === 'device'); if (target) { $('device').value = target.serial; pendingConnectionSerial = null; await scanSelected(target.serial,$('deep-choice').checked); } }); bind('refresh-history','click',historyList);
+bind('recheck','click',dependencies); bind('refresh-devices','click',async () => { const connected = await devices(); const target = connected.find(d => d.serial === pendingConnectionSerial && d.state === 'device'); if (target) { $('device').value = target.serial; pendingConnectionSerial = null; await scanSelected(target.serial,$('deep-choice').checked); } else if (pendingConnectionSerial && connected.some(d => d.serial === pendingConnectionSerial && d.state === 'unauthorized')) { $('connection-message').textContent = 'TV is still unauthorized. Accept the debugging prompt on the TV, then press Refresh.'; } }); bind('refresh-history','click',historyList);
 bind('new-scan','click',async () => { clearSelection(); goalChosen = false; $('guided-privacy').checked = false; showStage('connect'); renderPackages(); renderPrivacy(); await dependencies(); await devices(); });
 bind('device','change',() => { pendingConnectionSerial = null; inventory = null; goalChosen = false; clearSelection(); showStage('connect',false); setBusy(busy); });
 bind('connect-form','submit',async () => { pendingConnectionSerial = $('address').value.trim(); const r = await operation('connect',{address:pendingConnectionSerial}); $('connection-message').textContent = r.message; const connected = await devices(); const target = connected.find(d => d.serial === pendingConnectionSerial && d.state === 'device'); if (target) { $('device').value = target.serial; pendingConnectionSerial = null; await scanSelected(target.serial,$('deep-choice').checked); } else $('connection-message').textContent = 'Accept the debugging prompt on the TV, then press Refresh. The scan will start once that TV is authorized.'; });

@@ -6,6 +6,7 @@ import secrets
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import __version__
 from .app import PAYLOADS
@@ -29,8 +30,13 @@ ASSETS = {
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30
+
     def log_message(self, *args):
         pass
+
+    def _route_path(self) -> str:
+        return urlsplit(self.path).path
 
     def respond(self, status, value, content_type='application/json'):
         body = json.dumps(value, ensure_ascii=False).encode() if content_type == 'application/json' else value
@@ -59,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
         if origins is not None and origins != ['http://' + host]:
             self.respond(403, {'error': 'Foreign Origin is not permitted.'})
             return False
-        if self.path.startswith('/api/'):
+        if self._route_path().startswith('/api/'):
             tokens = self.headers.get_all('X-Session-Token')
             if not tokens or len(tokens) != 1 or not hmac.compare_digest(tokens[0], self.server.session_token):
                 self.respond(403, {'error': 'Open the launch URL to authorize this session.'})
@@ -70,9 +76,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         app = self.server.app
+        path = self._route_path()
         try:
-            if self.path in ASSETS:
-                asset = ASSETS[self.path]
+            if path in ASSETS:
+                asset = ASSETS[path]
                 types = {
                     'html': 'text/html; charset=utf-8',
                     'js': 'text/javascript; charset=utf-8',
@@ -82,21 +89,21 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 self.respond(200, (Path(__file__).parent / 'web' / asset).read_bytes(), types[asset.split('.')[-1]])
                 return
-            if self.path == '/api/status':
+            if path == '/api/status':
                 value = {
                     'data_dir': str(app.store.root),
                     'scope': 'Android user 0',
                     'version': __version__,
                     'privacy_control_ids': list(CONTROLS),
                 }
-            elif self.path == '/api/dependencies':
+            elif path == '/api/dependencies':
                 value = check_prerequisites(app.adb, app.rea)
-            elif self.path == '/api/devices':
+            elif path == '/api/devices':
                 value = app.adb.devices()
-            elif self.path in ('/api/sessions', '/api/plans'):
-                value = app.store.list(self.path.split('/')[-1])
-            elif self.path.startswith(('/api/sessions/', '/api/plans/', '/api/jobs/')):
-                parts = self.path.split('/')
+            elif path in ('/api/sessions', '/api/plans'):
+                value = app.store.list(path.split('/')[-1])
+            elif path.startswith(('/api/sessions/', '/api/plans/', '/api/jobs/')):
+                parts = path.split('/')
                 if len(parts) != 4:
                     raise ValueError('Invalid record path.')
                 identifier(parts[3])

@@ -68,3 +68,9 @@ class InventoryTests(unittest.TestCase):
         # The factory version's reviewed rule must not authorize the updated APK.
         inv = scan(self.adb, 'fixture-tv', self.catalog)
         self.assertFalse(match_guidance(p, inv['device'], self.catalog)['disable_eligible'])
+
+    def test_parser_supports_android_13_app_id(self):
+        text = 'Package [com.example.optional]:\n  appId=10142\n  versionCode=7\n  versionName=1.0\n  User 0: installed=true enabled=0\n'
+        p = parse_package('com.example.optional', text)
+        self.assertEqual(p['uid'], 10142)
+        self.assertEqual(p['enabled_state'], 0)

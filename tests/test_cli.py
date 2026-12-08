@@ -85,3 +85,21 @@ class CliTests(unittest.TestCase):
             self.assertEqual([c['control_id'] for c in plan['setting_changes']], ['tcl_bi_reporting'])
             with patch('tcl_tv_debloat.cli.make_app', return_value=app), patch('sys.stderr', new_callable=io.StringIO):
                 self.assertEqual(main(['apply', '--plan', str(root / 'missing.json'), '--yes']), 1)
+
+    def test_cli_validate_catalog_and_devices(self):
+        with patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(main(['validate-catalog']), 0)
+            payload = json.loads(out.getvalue())
+            self.assertTrue(payload['valid'])
+            self.assertEqual(payload['errors'], [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            adb, _ = fake_adb(root)
+            app = Application(adb, Store(root / 'data'), fixture_catalog(), Rea())
+            with (
+                patch('tcl_tv_debloat.cli.make_app', return_value=app),
+                patch('sys.stdout', new_callable=io.StringIO) as out,
+            ):
+                self.assertEqual(main(['devices']), 0)
+                devices_payload = json.loads(out.getvalue())
+                self.assertEqual([d['serial'] for d in devices_payload['devices']], ['fixture-tv', 'locked-tv'])

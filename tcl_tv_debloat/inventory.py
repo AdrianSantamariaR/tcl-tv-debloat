@@ -13,11 +13,80 @@ def record():
     return {'schema_version': 1, 'id': str(uuid.uuid4()), 'captured_at': datetime.now(UTC).isoformat()}
 
 
+VALID_CATEGORIES = {'protected', 'optional', 'review'}
+FORBIDDEN_PROFILE_KEYS = {'hardware_id', 'serial', 'device_id', 'mac_address'}
+
+
 def load_catalog():
     root = Path(__file__).parent / 'data'
-    catalog = json.loads((root / 'catalog.json').read_text())
-    catalog['profiles'] = [json.loads(p.read_text()) for p in sorted((root / 'profiles').glob('*.json'))]
+    catalog = json.loads((root / 'catalog.json').read_text(encoding='utf-8'))
+    catalog['profiles'] = [
+        json.loads(p.read_text(encoding='utf-8')) for p in sorted((root / 'profiles').glob('*.json'))
+    ]
     return catalog
+
+
+def validate_catalog(catalog: dict) -> list[str]:
+    """Validate catalog.json and all loaded firmware profiles. Returns a list of error strings."""
+    from .privacy import CONTROLS
+
+    errors: list[str] = []
+    if not isinstance(catalog, dict) or catalog.get('schema_version') != 1:
+        errors.append('Catalog must be a dict with schema_version == 1.')
+        return errors
+    packages = catalog.get('packages')
+    if not isinstance(packages, dict) or not packages:
+        errors.append('Catalog packages must be a non-empty mapping.')
+    else:
+        for name, entry in packages.items():
+            if not isinstance(name, str) or not PACKAGE.fullmatch(name):
+                errors.append(f'Invalid catalog package name: {name!r}')
+            if not isinstance(entry, dict):
+                errors.append(f'Catalog entry must be a dict: {name}')
+                continue
+            if not isinstance(entry.get('label'), str) or not entry['label'].strip():
+                errors.append(f'Catalog entry missing label: {name}')
+            if not isinstance(entry.get('purpose'), str) or not entry['purpose'].strip():
+                errors.append(f'Catalog entry missing purpose: {name}')
+            if 'features' in entry and not isinstance(entry['features'], list):
+                errors.append(f'Catalog entry features must be a list: {name}')
+            if 'protected' in entry and not isinstance(entry['protected'], bool):
+                errors.append(f'Catalog entry protected must be a bool: {name}')
+    profiles = catalog.get('profiles', [])
+    if not isinstance(profiles, list):
+        errors.append('Catalog profiles must be a list.')
+        return errors
+    for idx, profile in enumerate(profiles):
+        label = profile.get('name', f'profile[{idx}]') if isinstance(profile, dict) else f'profile[{idx}]'
+        if not isinstance(profile, dict) or profile.get('schema_version') != 1:
+            errors.append(f'{label}: must be a dict with schema_version == 1.')
+            continue
+        for key in ('name', 'manufacturer', 'product', 'fingerprint'):
+            if not isinstance(profile.get(key), str) or not profile[key].strip():
+                errors.append(f'{label}: missing required field {key!r}.')
+        leaked = FORBIDDEN_PROFILE_KEYS.intersection(profile.keys())
+        if leaked:
+            errors.append(f'{label}: must not contain per-device identifiers {sorted(leaked)}.')
+        for control_id in profile.get('privacy_controls', []):
+            if control_id not in CONTROLS:
+                errors.append(f'{label}: unknown privacy control {control_id!r}.')
+        rules = profile.get('rules')
+        if not isinstance(rules, dict) or not rules:
+            errors.append(f'{label}: rules must be a non-empty mapping.')
+            continue
+        for pkg, rule in rules.items():
+            if not isinstance(pkg, str) or not PACKAGE.fullmatch(pkg):
+                errors.append(f'{label}: invalid package name {pkg!r}.')
+            if not isinstance(rule, dict):
+                errors.append(f'{label}: rule for {pkg} must be a dict.')
+                continue
+            if rule.get('category') not in VALID_CATEGORIES:
+                errors.append(f'{label}: invalid category {rule.get("category")!r} for {pkg}.')
+            if type(rule.get('version_code')) is not int:
+                errors.append(f'{label}: version_code must be int for {pkg}.')
+            if not isinstance(rule.get('version_name'), str) or not rule['version_name'].strip():
+                errors.append(f'{label}: version_name must be non-empty str for {pkg}.')
+    return errors
 
 
 def identity(adb, serial):
@@ -32,7 +101,11 @@ def identity(adb, serial):
     result = {'serial': serial}
     for name, prop in props.items():
         result[name] = adb.shell(serial, ['getprop', prop]) or None
-    result['active_user'] = int(adb.shell(serial, ['am', 'get-current-user']))
+    user_raw = adb.shell(serial, ['am', 'get-current-user'])
+    user_lines = [line.strip() for line in user_raw.splitlines() if line.strip()]
+    if not user_lines or not user_lines[-1].isdigit():
+        raise ValueError('Could not determine active Android user.')
+    result['active_user'] = int(user_lines[-1])
     return result
 
 
@@ -63,7 +136,8 @@ def parse_package(name, text):
         'version_code': find(r'\bversionCode=(\d+)', int),
         'version_name': find(r'\bversionName=([^\r\n]+)'),
         'enabled_state': find(r'User 0:[^\r\n]*\benabled=([0-4])\b', int),
-        'uid': find(r'\buserId=(\d+)', int),
+        # Android 13+ renamed userId= to appId= in dumpsys package output.
+        'uid': find(r'\b(?:userId|appId)=(\d+)', int),
         'shared_uid': find(r'\bsharedUser=([^\r\n]+)'),
         'granted_permissions': sorted(set(re.findall(r'([\w.]+): granted=true', permission_text))),
         'adb_requested_permissions': re.findall(
@@ -165,18 +239,21 @@ def scan(adb, serial, catalog, *, on_progress=None, cancel=None):
         p.update(match_guidance(p, device, catalog))
         inv['packages'].append(p)
     inv['coverage']['scanned_packages'] = len(inv['packages'])
-    if adb.shell(serial, ['getprop', 'ro.build.fingerprint']) != device['fingerprint']:
-        inv['status'] = 'partial'
-        inv['errors'].append('Firmware changed during scan. Scan again.')
-        for p in inv['packages']:
-            p['disable_eligible'] = False
-            p['limitations'].append('Inconsistent firmware snapshot.')
-    from .privacy import snapshot
+    if inv['status'] == 'cancelled':
+        inv['privacy_controls'] = []
+    else:
+        if adb.shell(serial, ['getprop', 'ro.build.fingerprint']) != device['fingerprint']:
+            inv['status'] = 'partial'
+            inv['errors'].append('Firmware changed during scan. Scan again.')
+            for p in inv['packages']:
+                p['disable_eligible'] = False
+                p['limitations'].append('Inconsistent firmware snapshot.')
+        from .privacy import snapshot
 
-    inv['privacy_controls'] = snapshot(adb, serial, device, inv['packages'], catalog)
-    if inv['errors'] or inv['status'] == 'cancelled':
-        for control in inv['privacy_controls']:
-            control['eligible'] = False
+        inv['privacy_controls'] = snapshot(adb, serial, device, inv['packages'], catalog)
+        if inv['errors']:
+            for control in inv['privacy_controls']:
+                control['eligible'] = False
     if on_progress:
         on_progress(
             {
