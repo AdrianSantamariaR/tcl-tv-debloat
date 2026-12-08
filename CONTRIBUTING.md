@@ -1,59 +1,58 @@
 # Contributing to TCL TV Debloat
 
-Thank you for helping make TCL TV Debloat safer and useful across more TCL Google TV models!
+This guide explains how to submit firmware profiles and code changes.
 
-## Contributing a new firmware profile
+## Submit a Firmware Profile
 
-The highest-impact contribution is a verified firmware profile for another TCL model or OTA build.
+Verified firmware profiles let the tool support more TCL Google TV models and OTA builds.
 
-1. **Scan your TV** (read-only):
+1. Run a read-only scan of your TV:
    ```sh
    tcl-tv-debloat scan --serial YOUR_ADB_SERIAL --out inventory.json
    ```
-2. **Export a sanitized profile draft** (automatically strips `serial` and `hardware_id`, and marks all non-protected apps as `review`):
+2. Export a sanitized profile draft:
    ```sh
    tcl-tv-debloat export-profile --inventory inventory.json --out profile-draft.json
    ```
-3. **Test locally before submitting**:
-   - Copy `profile-draft.json` into `~/.tcl-tv-debloat/profiles/`.
-   - Review any packages you want to mark `optional`, document what feature each package affects, and verify both disabling and restoring on your TV.
-   - Check Home, remote control, HDMI, live TV, sound, streaming, casting, voice, accessibility, updates, and a full TV restart.
-4. **Validate your profile**:
+   This command removes `serial` and `hardware_id`. It marks all non-protected packages as `review`.
+3. Copy `profile-draft.json` into `~/.tcl-tv-debloat/profiles/` to test it locally.
+4. Review each package that you want to mark `optional`.
+5. Record the TV feature that each package affects.
+6. Test disabling and restoring those packages on your TV.
+7. Check Home, remote control, HDMI, live TV, sound, streaming, casting, voice, accessibility, updates, and a TV restart.
+8. Validate the profile with this command:
    ```sh
    tcl-tv-debloat validate-catalog
    ```
-5. **Submit** via the **Firmware Profile** issue template or a pull request placing the reviewed JSON in `tcl_tv_debloat/data/profiles/`.
+9. Submit the profile through the **Firmware profile submission** issue form or a pull request in `tcl_tv_debloat/data/profiles/`.
 
-### Privacy and safety rules
-- **Never commit** APKs, provider JARs, personal inventories, `hardware_id`, ADB serials, traffic captures, or recovery journals.
-- **Never infer compatibility** from package names alone; every profile rule requires exact `manufacturer`, `product`, `fingerprint`, `version_code`, and `version_name`.
+### Privacy and Safety Rules
 
-## Development setup
+- Do not commit APKs, provider JARs, personal inventories, `hardware_id`, ADB serials, traffic captures, or recovery journals.
+- Do not assume compatibility from package names alone.
+- Include exact `manufacturer`, `product`, `fingerprint`, `version_code`, and `version_name` values for every rule.
 
-Requires Python 3.11+ (zero runtime dependencies):
+## Development Setup
 
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[dev]"
-```
+Install Python 3.11 or later. The tool has zero third-party Python runtime dependencies.
 
-Run lint, formatting, and tests before opening a PR:
-
-```sh
-ruff check tcl_tv_debloat tests
-ruff format --check tcl_tv_debloat tests
-python3 -m unittest discover -s tests -v
-```
-
-To run the browser UI locally against a simulated TV (never contacts a real device):
-
-```sh
-python3 -m tests.serve_fake
-```
-
-To run the Playwright UI tests (requires Node.js 22+ and `playwright`):
-
-```sh
-node --test tests/privacy_ui.test.cjs
-```
+1. Create and activate a virtual environment:
+   ```sh
+   python3 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install -e ".[dev]"
+   ```
+2. Run lint checks, format checks, and Python unit tests before you open a pull request:
+   ```sh
+   ruff check tcl_tv_debloat tests
+   ruff format --check tcl_tv_debloat tests
+   python3 -m unittest discover -s tests -v
+   ```
+3. Start the browser interface with a simulated TV when you test UI changes:
+   ```sh
+   python3 -m tests.serve_fake
+   ```
+4. Run the Playwright UI tests when Node.js 22+ and `playwright` are installed:
+   ```sh
+   node --test tests/privacy_ui.test.cjs
+   ```

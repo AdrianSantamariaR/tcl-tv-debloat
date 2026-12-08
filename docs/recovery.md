@@ -1,37 +1,50 @@
-# Apply, undo and recover
+# Apply, Undo, and Recovery
 
-A fresh scan selects no changes until the owner chooses a goal or individual controls. Goals prepare reviewed suggestions; they do not apply them. Only eligible reviewed packages can be disabled; those changes affect Android user 0. Individually selected TCL reporting controls affect the whole device. A preview contains only effective changes and explains the selected package’s purpose, feature impact and evidence level. It is saved before execution. Apply checks the connected device, firmware, active user, every selected version and every selected state before sending the first command.
+A fresh scan selects zero changes until you select a goal or individual controls. Goals prepare reviewed suggestions. Goals do not apply changes automatically.
 
-Before applying or restoring, the engine saves the original states durably and reads the file back to check its contents. A failed save or readback blocks all TV changes. Unchecked or failed recovery records cannot be used to restore. New journals include a checksum of the original states. Loading, restoration and export check it so accidental corruption cannot supply different restore values, even if recording an earlier error failed. The journal is updated after each verified change. If a response is lost, the outcome is **uncertain**; the device may already have changed. Execution stops. A duplicate started plan ID returns its journal and does not repeat commands.
+Only eligible reviewed packages can be disabled. Package changes apply to Android user 0. Selected TCL reporting controls apply to the whole device. A preview contains only effective changes and shows each package's purpose, feature impact, and evidence level. The tool saves the preview before execution. Before sending the first command, apply checks the connected device, firmware, active user, package versions, and current states.
 
-The progress screen shows device checks, recovery saving, changes and verification. Its counter advances only after a change has been checked and saved. **Stop after current change** allows a command already sent to finish and be verified before stopping the next change.
+Before apply or restore sends a write command, the engine saves the initial states to disk and reads the file back to check its contents. A failed save or readback stops all TV changes. Unchecked or failed recovery records cannot be used to restore. New journals include a SHA-256 checksum of the initial states. Load, restore, and export check this checksum so accidental corruption cannot supply wrong restore values.
 
-After apply or restoration, the browser marks its old inventory as a snapshot and clears selections. Rescan before choosing more changes; the journal shows the actual confirmed or uncertain outcomes. Target and package-action controls are locked while an operation runs.
+The engine updates the journal after each verified change. If a response is lost, the engine marks the change `uncertain` and stops execution. The TV might already have changed. Running a duplicate started plan ID returns its journal and does not repeat commands.
 
-## Browser restoration
+The progress panel shows device checks, recovery saving, changes, and verification. The counter increases only after a change is checked and saved. **Stop after current change** lets a sent command finish and verify before stopping the next change.
 
-1. From the result, select **Undo these changes**. For an earlier operation, open **History**, choose its saved apply journal and select **Review undo**.
-2. The app performs a fresh read-only scan of the journal’s TV.
-3. Confirm the TV identity and recorded states, then select **Restore these changes**.
+After apply or restore finishes, the browser marks the old inventory as stale and clears selections. Rescan the TV before you choose more changes. Use the journal to view confirmed or uncertain outcomes. Target and package controls stay locked while an operation runs.
 
-Already-original states are unchanged. A later state outside original/expected values, a different firmware, changed package version or different device blocks restoration for review. Protected status does not block legitimate journal-based recovery.
+## Browser Restoration
 
-A pending change entry from an interrupted process is also recoverable once the journal's recovery record has been checked: the fresh device state determines whether it is still original or at the expected disabled state. No baseline is invented for packages without a recorded journal. Older journals without recovery-check metadata remain compatible.
+1. On the result screen, select **Undo these changes** (or select **Undo this app** for a single package). For an earlier operation, open **Recovery & history**, select a saved apply journal, and select **Review undo**.
+2. Keep the TV awake and connected while the app runs a fresh read-only scan.
+3. Confirm the TV identity and recorded states.
+4. Select **Restore these changes**.
 
-## Exported recovery
+Packages that are already in their initial state stay unchanged. A later state outside the initial or expected values, a different firmware, a changed package version, or a different device blocks restoration for review. Protected status does not block valid journal-based recovery.
 
-The result shows **Download recovery JSON** and its storage location. The original apply journal is also available in **Recovery points & history**. Technical details offer a restore launcher for that apply journal. Keep its JSON and launcher together as `plan.json` and `restore.py`. The launcher calls the installed engine:
+A `pending` entry from an interrupted process is recoverable when the journal has verified recovery. The fresh device state shows whether the package is still in its initial state or in the expected disabled state. The engine never invents a baseline for packages without a recorded journal. Older journals without recovery checksum metadata remain compatible.
+
+## Exported Recovery
+
+The result screen shows **Download recovery JSON**, **Download recovery bundle (.zip)**, and the local file path. The ZIP bundle contains `plan.json`, `restore.py`, and `README.txt`.
+
+To restore from an exported bundle, extract the files into one folder and run:
 
 ```sh
 python restore.py
 ```
 
-Or use `tcl-tv-debloat restore --journal plan.json`. This creates a fresh preview and asks for confirmation. If the app was removed, reinstall it first. The launcher is not a standalone second recovery engine.
+Or run:
 
-After restoration, **Download restoration JSON** exports the result of that restoration for reference. To restore the original apply operation, select its apply journal from history; a restoration record is not an input to the restore command. Local screenshot guides show simulated connection, review and restore screens. The TV debugging illustration is a guide; menus vary by firmware.
+```sh
+tcl-tv-debloat restore --journal plan.json
+```
 
-State 0 means Android's default enabled state; restoration uses `pm default-state`, not an unconditional `pm enable`. States 1–4 also map to their exact package-manager operation. If the firmware rejects an operation, the tool reports it and stops.
+This command creates a fresh restoration preview and asks for confirmation. Reinstall `tcl-tv-debloat` first if it was removed. The launcher calls the installed engine. It is not a separate recovery engine.
 
-Reporting settings are also journaled when selected in **Reduce tracking**. They affect the device globally. Restoration writes the recorded original value, or deletes the key if it was originally absent. Owner application versions and current settings must match the reviewed preview; later conflicting values block recovery. See [privacy controls](privacy.md).
+After restoration, **Download restoration JSON** exports the restoration log for reference. To undo the initial apply operation, select its apply journal from history. A restoration log is not a valid input to `restore`.
 
-Journals record package states and selected reporting settings, not accounts, app data or a firmware backup. They cannot undo a factory reset. The **Use TV without a Google account** guide explains that switching to Basic TV requires a manual factory reset and does not delete the Google account itself. Preserve journals across application upgrades. A failed/uncertain change journal with checked recovery remains useful after restarting the server. The browser's new launch token changes while the saved history remains in `~/.tcl-tv-debloat/`.
+State 0 is Android's default enabled state. Restoration uses `pm default-state`, not `pm enable`. States 1 through 4 map to their exact `pm` operations. If the firmware rejects a command, the tool reports the error and stops.
+
+Selected reporting settings are also recorded in the journal. They apply device-wide. Restoration writes the recorded initial value, or deletes the key when it was absent initially. Owner application versions and current settings must match the preview. Conflicting later values block recovery. Refer to [privacy controls](privacy.md).
+
+Journals record package states and selected reporting settings. They do not back up accounts, app data, or firmware. They cannot undo a factory reset. Keep recovery journals across application upgrades. A failed or uncertain journal with verified recovery stays usable after a server restart.
