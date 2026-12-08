@@ -215,9 +215,30 @@ function setInventory(value, fresh=false) {
   $('rail-tv-meta').textContent = 'Android ' + d.android + ' · ' + d.serial;
   $('rail-tv-stats').replaceChildren();
   for (const [key, text] of [['all','Apps'],['optional','Optional'],['protected','Protected']]) { const box = el('div', undefined, key); box.append(el('span', text), el('b', all[key])); $('rail-tv-stats').append(box); }
+  renderHealth(value.health);
   renderPackages(); renderPrivacy();
   if (goalChosen && fresh && $('intended-use').value !== 'basic') prepareSuggestions();
   renderGuidedSummary(); setBusy(busy);
+}
+function renderHealth(health) {
+  const host = $('rail-tv-health');
+  host.replaceChildren();
+  if (!health || (health.mem_total_mb == null && health.storage_total_mb == null)) { host.hidden = true; return; }
+  const addBar = (label, availMb, totalMb, unitGb = false) => {
+    if (totalMb == null || availMb == null || totalMb <= 0) return;
+    const used = Math.max(0, totalMb - availMb);
+    const pct = Math.min(100, Math.round((used / totalMb) * 100));
+    const fmt = v => unitGb ? (v / 1024).toFixed(1) + ' GB' : v + ' MB';
+    const row = el('div', undefined, 'health-row');
+    const head = el('div', undefined, 'health-row-head');
+    head.append(el('span', label), el('span', fmt(availMb) + ' free / ' + fmt(totalMb)));
+    const bar = el('div', undefined, 'health-bar');
+    const fill = el('span'); fill.style.width = pct + '%';
+    bar.append(fill); row.append(head, bar); host.append(row);
+  };
+  addBar('RAM', health.mem_available_mb, health.mem_total_mb, false);
+  addBar('Storage', health.storage_available_mb, health.storage_total_mb, true);
+  host.hidden = !host.childElementCount;
 }
 function renderPrivacy() {
   $('privacy-controls').replaceChildren();
@@ -375,6 +396,7 @@ async function historyList() {
   if (journals.some(j => j.id === old)) $('source-journal').value = old;
   if (!journals.length) $('history').append(el('p','No saved changes yet.'));
   if (inventory) for (const journal of journals) if ((journal.finished_at || journal.started_at || journal.created_at) > inventory.captured_at) invalidateSnapshot(journal);
+  try { populateDiffSelectors(await api('sessions')); } catch { /* ignore if sessions unavailable */ }
 }
 function download(name, content) { const url = URL.createObjectURL(new Blob([content], {type:'text/plain'})); const anchor = el('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url),1000); }
 function bind(id,event,fn) { $(id).addEventListener(event,async e => { if (event === 'submit') e.preventDefault(); try { await fn(e); } catch (problem) { error(problem); } }); }
@@ -485,6 +507,65 @@ async function prepareUndo(source, packages = null) {
 }
 bind('restore-preview','click',() => prepareUndo($('source-journal').value));
 bind('undo-latest','click',() => prepareUndo(resultJournal.id));
+bind('discover-tvs','click',async () => {
+  const results = $('discover-results');
+  results.hidden = false;
+  results.replaceChildren(el('small', 'Scanning your local network for port 5555…'));
+  const found = await operation('discover', {});
+  results.replaceChildren();
+  if (!found.candidates?.length) {
+    results.append(el('small', found.message || 'No TVs found on port 5555.'));
+    return;
+  }
+  results.append(el('small', found.message));
+  for (const item of found.candidates) {
+    const chip = el('button', item.hostname ? item.address + ' (' + item.hostname + ')' : item.address, 'discover-chip');
+    chip.type = 'button';
+    chip.addEventListener('click', () => { $('address').value = item.address; $('address').focus(); });
+    results.append(chip);
+  }
+});
+function populateDiffSelectors(sessions) {
+  const beforeEl = $('diff-before'), afterEl = $('diff-after');
+  const prevBefore = beforeEl.value, prevAfter = afterEl.value;
+  beforeEl.replaceChildren(el('option', 'Select older scan')); beforeEl.firstChild.value = '';
+  afterEl.replaceChildren(el('option', 'Select newer scan')); afterEl.firstChild.value = '';
+  for (const s of sessions) {
+    const text = (s.device?.model || s.device?.serial || 'TV') + ' · ' + new Date(s.captured_at).toLocaleString() + ' · ' + (s.packages?.length || 0) + ' apps';
+    for (const sel of [beforeEl, afterEl]) { const opt = el('option', text); opt.value = s.id; sel.append(opt); }
+  }
+  if (sessions.some(s => s.id === prevBefore)) beforeEl.value = prevBefore;
+  else if (sessions.length >= 2) beforeEl.value = sessions[1].id;
+  if (sessions.some(s => s.id === prevAfter)) afterEl.value = prevAfter;
+  else if (sessions.length >= 1) afterEl.value = sessions[0].id;
+}
+function renderDiff(diff) {
+  const out = $('diff-output'); out.replaceChildren(); out.hidden = false;
+  const addGroup = (title, items) => {
+    if (!items.length) return;
+    const box = el('div', undefined, 'diff-group');
+    box.append(el('h4', title + ' (' + items.length + ')'));
+    const ul = el('ul');
+    for (const text of items) ul.append(el('li', text));
+    box.append(ul); out.append(box);
+  };
+  if (diff.firmware_changed) {
+    addGroup('Firmware / device changes', Object.entries(diff.firmware_changes).map(([k, v]) => k + ': ' + (v.before ?? 'none') + ' → ' + (v.after ?? 'none')));
+  }
+  addGroup('App state changes', (diff.state_changes || []).map(c => c.label + ' (' + c.package + '): ' + (stateNames[c.before] || c.before) + ' → ' + (stateNames[c.after] || c.after)));
+  addGroup('TCL reporting flag changes', (diff.privacy_changes || []).map(c => c.label + ': ' + settingState(c.before) + ' → ' + settingState(c.after)));
+  addGroup('App version updates', (diff.version_changes || []).map(c => c.label + ' (' + c.package + '): ' + c.before.version_name + ' → ' + c.after.version_name));
+  addGroup('New apps installed', (diff.packages_added || []).map(c => c.label + ' (' + c.package + ')'));
+  addGroup('Apps removed', (diff.packages_removed || []).map(c => c.label + ' (' + c.package + ')'));
+  if (!out.childElementCount) out.append(el('p', 'No differences detected between these two scans.'));
+}
+bind('compare-scans','click',async () => {
+  const before_id = $('diff-before').value, after_id = $('diff-after').value;
+  if (!before_id || !after_id) throw new Error('Choose two saved scans to compare.');
+  if (before_id === after_id) throw new Error('Choose two different scans to compare.');
+  const diff = await operation('diff', {before_id, after_id});
+  renderDiff(diff);
+});
 bind('download-plan','click',() => { if (plan) download('plan.json',JSON.stringify(plan,null,2)); });
 bind('download-recovery','click',() => { if (hasRecoveryRecord(resultJournal)) download((resultJournal.mode === 'restore' ? 'tv-restoration-' : 'tv-recovery-') + resultJournal.id + '.json',JSON.stringify(resultJournal,null,2)); });
 bind('download-validation','click',() => { const report = functionalChecks.report(); download('tv-checks-' + report.source_apply_journal_id + '.json',JSON.stringify(report,null,2)); });
@@ -499,6 +580,7 @@ bind('download-restore','click',async () => { if (!canUndo(plan)) throw new Erro
     $('storage').textContent = 'Private data: ' + status.data_dir + ' · Processing stays on this computer.';
     await dependencies(); await devices();
     const sessions = await api('sessions');
+    populateDiffSelectors(sessions);
     if (sessions.length) setInventory(sessions[0]);
     await historyList();
   } catch (problem) { error(problem); }

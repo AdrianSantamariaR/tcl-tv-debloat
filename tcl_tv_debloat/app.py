@@ -3,16 +3,19 @@
 import copy
 import threading
 
-from .inventory import record, scan
+from .discover import discover_adb_hosts
+from .inventory import diff_inventories, record, scan
 from .plans import build_plan, build_restore_plan, execute_plan, export_recovery
 from .rea import analyze_inventory
 from .store import identifier
 
 PAYLOADS = {
+    'discover': set(),
     'connect': {'address'},
     'pair': {'address', 'code'},
     'scan': {'serial', 'deep'},
     'analyze': {'inventory_id'},
+    'diff': {'before_id', 'after_id'},
     'preview': {'inventory_id', 'selection'},
     'apply': {'plan_id'},
     'restore_preview': {'inventory_id', 'source_plan_id'},
@@ -35,11 +38,11 @@ class Application:
     def _validate(self, operation, payload):
         if operation not in PAYLOADS or not isinstance(payload, dict):
             raise ValueError('Unknown operation or invalid payload.')
-        optional = (
-            {'packages'}
-            if operation == 'restore_preview'
-            else ({'privacy_selection'} if operation == 'preview' else set())
-        )
+        optional = {
+            'restore_preview': {'packages'},
+            'preview': {'privacy_selection'},
+            'discover': {'port'},
+        }.get(operation, set())
         if not PAYLOADS[operation].issubset(payload) or not set(payload).issubset(PAYLOADS[operation] | optional):
             raise ValueError('Invalid operation fields.')
         for k, v in payload.items():
@@ -47,6 +50,12 @@ class Application:
                 identifier(v)
             elif k in ('address', 'code', 'serial') and not isinstance(v, str):
                 raise ValueError('Expected a text value.')
+        if (
+            operation == 'discover'
+            and 'port' in payload
+            and (type(payload['port']) is not int or not 1 <= payload['port'] <= 65535)
+        ):
+            raise ValueError('Port must be an integer between 1 and 65535.')
         if operation == 'scan' and type(payload['deep']) is not bool:
             raise ValueError('Deep analysis must be true or false.')
         if operation == 'preview' and not isinstance(payload['selection'], dict):
@@ -63,11 +72,18 @@ class Application:
 
     def _dispatch(self, operation, payload, *, on_progress=None, cancel=None):
         self._validate(operation, payload)
+        if operation == 'discover':
+            return discover_adb_hosts(port=payload.get('port', 5555), on_progress=on_progress, cancel=cancel)
         if operation == 'connect':
             return {'message': self.adb.connect(payload['address'])}
         if operation == 'pair':
             self.adb.pair(payload['address'], payload['code'])
             return {'message': 'Pairing completed. Connect using the TV connection port.'}
+        if operation == 'diff':
+            return diff_inventories(
+                self.store.load('sessions', payload['before_id']),
+                self.store.load('sessions', payload['after_id']),
+            )
         if operation == 'scan':
             inv = scan(self.adb, payload['serial'], self.catalog, on_progress=on_progress, cancel=cancel)
             self.store.save('sessions', inv)

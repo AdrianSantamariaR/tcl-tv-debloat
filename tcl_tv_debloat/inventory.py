@@ -17,12 +17,23 @@ VALID_CATEGORIES = {'protected', 'optional', 'review'}
 FORBIDDEN_PROFILE_KEYS = {'hardware_id', 'serial', 'device_id', 'mac_address'}
 
 
-def load_catalog():
+def load_catalog(user_profiles_dir: Path | None = None):
     root = Path(__file__).parent / 'data'
     catalog = json.loads((root / 'catalog.json').read_text(encoding='utf-8'))
     catalog['profiles'] = [
         json.loads(p.read_text(encoding='utf-8')) for p in sorted((root / 'profiles').glob('*.json'))
     ]
+    if user_profiles_dir is not None:
+        user_dir = Path(user_profiles_dir).expanduser()
+        if user_dir.is_dir():
+            for path in sorted(user_dir.glob('*.json')):
+                try:
+                    profile = json.loads(path.read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    continue
+                candidate = {**catalog, 'profiles': [profile]}
+                if not validate_catalog(candidate):
+                    catalog['profiles'].append(profile)
     return catalog
 
 
@@ -295,6 +306,9 @@ def scan(adb, serial, catalog, *, on_progress=None, cancel=None):
         if inv['errors']:
             for control in inv['privacy_controls']:
                 control['eligible'] = False
+        health = device_health(adb, serial)
+        if health:
+            inv['health'] = health
     if on_progress:
         on_progress(
             {
@@ -305,3 +319,123 @@ def scan(adb, serial, catalog, *, on_progress=None, cancel=None):
             }
         )
     return inv
+
+
+def device_health(adb, serial) -> dict | None:
+    """Best-effort read-only RAM and /data storage snapshot. Never blocks or fails a scan."""
+    health: dict = {}
+    try:
+        meminfo = adb.shell(serial, ['cat', '/proc/meminfo'])
+        total = re.search(r'^MemTotal:\s*(\d+)\s*kB', meminfo, re.M)
+        avail = re.search(r'^MemAvailable:\s*(\d+)\s*kB', meminfo, re.M)
+        if total:
+            health['mem_total_mb'] = round(int(total[1]) / 1024)
+        if avail:
+            health['mem_available_mb'] = round(int(avail[1]) / 1024)
+    except (RuntimeError, ValueError):
+        pass
+    try:
+        df_out = adb.shell(serial, ['df', '-k', '/data'])
+        lines = [line.split() for line in df_out.splitlines() if line.strip()]
+        if len(lines) >= 2:
+            row = lines[-1]
+            # Standard df -k columns: Filesystem 1K-blocks Used Available Use% Mounted
+            nums = [int(col) for col in row[1:4] if col.isdigit()]
+            if len(nums) == 3:
+                health['storage_total_mb'] = round(nums[0] / 1024)
+                health['storage_available_mb'] = round(nums[2] / 1024)
+    except (RuntimeError, ValueError):
+        pass
+    return health or None
+
+
+def diff_inventories(before: dict, after: dict) -> dict:
+    """Compare two inventories to detect app state changes, updates, and OTA/privacy drift."""
+    b_dev = before.get('device') or {}
+    a_dev = after.get('device') or {}
+    firmware_changes = {}
+    for key in ('manufacturer', 'product', 'model', 'android', 'fingerprint'):
+        if b_dev.get(key) != a_dev.get(key):
+            firmware_changes[key] = {'before': b_dev.get(key), 'after': a_dev.get(key)}
+
+    b_pkgs = {p['package']: p for p in before.get('packages', [])}
+    a_pkgs = {p['package']: p for p in after.get('packages', [])}
+    added = [
+        {
+            'package': name,
+            'label': a_pkgs[name].get('label', name),
+            'version_code': a_pkgs[name].get('version_code'),
+            'version_name': a_pkgs[name].get('version_name'),
+            'enabled_state': a_pkgs[name].get('enabled_state'),
+        }
+        for name in sorted(set(a_pkgs) - set(b_pkgs))
+    ]
+    removed = [
+        {
+            'package': name,
+            'label': b_pkgs[name].get('label', name),
+            'version_code': b_pkgs[name].get('version_code'),
+            'version_name': b_pkgs[name].get('version_name'),
+        }
+        for name in sorted(set(b_pkgs) - set(a_pkgs))
+    ]
+    state_changes = []
+    version_changes = []
+    for name in sorted(set(b_pkgs) & set(a_pkgs)):
+        bp, ap = b_pkgs[name], a_pkgs[name]
+        label = ap.get('label') or bp.get('label') or name
+        if bp.get('enabled_state') != ap.get('enabled_state'):
+            state_changes.append(
+                {
+                    'package': name,
+                    'label': label,
+                    'before': bp.get('enabled_state'),
+                    'after': ap.get('enabled_state'),
+                }
+            )
+        if bp.get('version_code') != ap.get('version_code') or bp.get('version_name') != ap.get('version_name'):
+            version_changes.append(
+                {
+                    'package': name,
+                    'label': label,
+                    'before': {'version_code': bp.get('version_code'), 'version_name': bp.get('version_name')},
+                    'after': {'version_code': ap.get('version_code'), 'version_name': ap.get('version_name')},
+                }
+            )
+
+    b_priv = {c['control_id']: c for c in before.get('privacy_controls', []) if 'control_id' in c}
+    a_priv = {c['control_id']: c for c in after.get('privacy_controls', []) if 'control_id' in c}
+    privacy_changes = []
+    for cid in sorted(set(b_priv) | set(a_priv)):
+        bv = b_priv.get(cid, {}).get('current_value')
+        av = a_priv.get(cid, {}).get('current_value')
+        if bv != av:
+            privacy_changes.append(
+                {
+                    'control_id': cid,
+                    'label': a_priv.get(cid, b_priv.get(cid, {})).get('label', cid),
+                    'before': bv,
+                    'after': av,
+                }
+            )
+
+    return {
+        'before_id': before.get('id'),
+        'after_id': after.get('id'),
+        'before_captured_at': before.get('captured_at'),
+        'after_captured_at': after.get('captured_at'),
+        'firmware_changed': bool(firmware_changes),
+        'firmware_changes': firmware_changes,
+        'packages_added': added,
+        'packages_removed': removed,
+        'state_changes': state_changes,
+        'version_changes': version_changes,
+        'privacy_changes': privacy_changes,
+        'summary': {
+            'added': len(added),
+            'removed': len(removed),
+            'state_changes': len(state_changes),
+            'version_changes': len(version_changes),
+            'privacy_changes': len(privacy_changes),
+        },
+    }

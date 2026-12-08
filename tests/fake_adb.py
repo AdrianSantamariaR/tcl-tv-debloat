@@ -75,6 +75,12 @@ else:
             + enabled
             + '\n  runtime permissions:\n    android.permission.INTERNET: granted=true'
         )
+    elif cmd == ['cat', '/proc/meminfo']:
+        print('MemTotal:        2097152 kB\nMemFree:          312000 kB\nMemAvailable:     819200 kB')
+    elif cmd[:2] == ['df', '-k']:
+        print(
+            'Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/block/data  8388608 4194304   4194304  50% /data'
+        )
     elif cmd[0] == 'pm' and cmd[1] in ['disable-user', 'default-state', 'enable', 'disable', 'disable-until-used']:
         name = cmd[-1]
         if state.get('fail_package') == name:

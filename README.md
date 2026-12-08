@@ -58,19 +58,21 @@ The CLI shares the browser's scan, preview, apply and recovery engine. Replace `
 
 ```sh
 tcl-tv-debloat doctor
+tcl-tv-debloat discover
 tcl-tv-debloat devices
 tcl-tv-debloat scan --serial YOUR_ADB_SERIAL --out inventory.json
 ```
 
-Review a saved selection with `preview`, apply the saved plan with `apply`, inspect saved journals with `history`, or restore an apply journal (or a specific subset of packages):
+Review a saved selection with `preview`, apply the saved plan with `apply`, compare two scans for before/after or OTA drift with `diff`, inspect saved journals with `history`, or restore an apply journal (or a specific subset of packages):
 
 ```sh
+tcl-tv-debloat diff --before inventory-before.json --after inventory-after.json
 tcl-tv-debloat history
 tcl-tv-debloat restore --journal journal.json
 tcl-tv-debloat restore --journal journal.json --packages com.example.app
 ```
 
-To contribute a new firmware profile without leaking personal device identifiers, export a sanitized draft and validate packaged profiles:
+To use or contribute a community firmware profile without leaking personal device identifiers, export a sanitized draft, place validated profiles in `~/.tcl-tv-debloat/profiles/`, and run `validate-catalog`:
 
 ```sh
 tcl-tv-debloat export-profile --inventory inventory.json --out profile-draft.json

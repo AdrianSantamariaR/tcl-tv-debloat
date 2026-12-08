@@ -8,14 +8,16 @@ from pathlib import Path
 from . import __version__
 from .adb import Adb
 from .app import Application
-from .inventory import export_profile_draft, load_catalog, validate_catalog
+from .discover import discover_adb_hosts
+from .inventory import diff_inventories, export_profile_draft, load_catalog, validate_catalog
 from .privacy import CONTROLS
 from .rea import Rea, check_prerequisites
 from .store import Store, verified_recovery
 
 
 def make_app(data_dir=None):
-    return Application(Adb(), Store(Path(data_dir or '~/.tcl-tv-debloat')), load_catalog(), Rea())
+    store = Store(Path(data_dir or '~/.tcl-tv-debloat'))
+    return Application(Adb(), store, load_catalog(store.root / 'profiles'), Rea())
 
 
 def read_json(path):
@@ -46,8 +48,15 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command')
     commands.add_parser('doctor', help='Check standard and optional deep-analysis dependencies')
     commands.add_parser('devices', help='List connected ADB devices and their authorization state')
+    discover = commands.add_parser('discover', help='Scan local private /24 network for ADB-enabled TVs')
+    discover.add_argument('--port', type=int, default=5555)
+    discover.add_argument('--timeout', type=float, default=0.35)
     commands.add_parser('history', help='List saved previews, apply journals and recovery points')
     commands.add_parser('validate-catalog', help='Validate packaged catalog.json and firmware profiles')
+    diff_cmd = commands.add_parser('diff', help='Compare two saved inventories (before/after or OTA drift)')
+    diff_cmd.add_argument('--before', required=True)
+    diff_cmd.add_argument('--after', required=True)
+    diff_cmd.add_argument('--out')
     export_profile = commands.add_parser(
         'export-profile', help='Export a sanitized firmware profile draft (without device serials)'
     )
@@ -81,7 +90,8 @@ def main(argv=None):
     try:
         command = args.command or 'serve'
         if command == 'validate-catalog':
-            catalog = load_catalog()
+            data_profiles = Path(args.data_dir or '~/.tcl-tv-debloat').expanduser() / 'profiles'
+            catalog = load_catalog(data_profiles if data_profiles.is_dir() else None)
             errors = validate_catalog(catalog)
             result = {
                 'valid': not errors,
@@ -91,6 +101,18 @@ def main(argv=None):
             }
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0 if not errors else 1
+        if command == 'discover':
+            result = discover_adb_hosts(port=args.port, timeout=args.timeout)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        if command == 'diff':
+            result = diff_inventories(read_json(args.before), read_json(args.after))
+            output = json.dumps(result, indent=2, ensure_ascii=False)
+            if args.out:
+                Path(args.out).write_text(output + '\n', encoding='utf-8')
+            else:
+                print(output)
+            return 0
         if command == 'export-profile':
             result = export_profile_draft(read_json(args.inventory))
             output = json.dumps(result, indent=2, ensure_ascii=False)

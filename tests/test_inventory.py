@@ -74,3 +74,64 @@ class InventoryTests(unittest.TestCase):
         p = parse_package('com.example.optional', text)
         self.assertEqual(p['uid'], 10142)
         self.assertEqual(p['enabled_state'], 0)
+
+    def test_scan_attaches_device_health_and_diff_detects_ota_and_privacy_drift(self):
+        from tcl_tv_debloat.inventory import diff_inventories
+
+        before = scan(self.adb, 'fixture-tv', self.catalog)
+        self.assertEqual(before['health']['mem_total_mb'], 2048)
+        self.assertEqual(before['health']['mem_available_mb'], 800)
+        self.assertEqual(before['health']['storage_total_mb'], 8192)
+        self.assertEqual(before['health']['storage_available_mb'], 4096)
+
+        after = json.loads(json.dumps(before))
+        after['device']['fingerprint'] = 'fixture/build-ota2'
+        after['packages'][0]['enabled_state'] = 3
+        after['packages'][0]['version_code'] = 8
+        after['packages'][0]['version_name'] = '2.0'
+        after['packages'].append(
+            {
+                'package': 'com.example.newapp',
+                'label': 'New App',
+                'version_code': 1,
+                'version_name': '1.0',
+                'enabled_state': 0,
+            }
+        )
+        after['privacy_controls'] = [{'control_id': 'tcl_bi_reporting', 'label': 'TCL BI', 'current_value': '0'}]
+        before['privacy_controls'] = [{'control_id': 'tcl_bi_reporting', 'label': 'TCL BI', 'current_value': '1'}]
+
+        diff = diff_inventories(before, after)
+        self.assertTrue(diff['firmware_changed'])
+        self.assertEqual(diff['summary']['added'], 1)
+        self.assertEqual(diff['summary']['state_changes'], 1)
+        self.assertEqual(diff['summary']['version_changes'], 1)
+        self.assertEqual(diff['summary']['privacy_changes'], 1)
+
+    def test_load_catalog_loads_valid_user_profiles_and_skips_invalid(self):
+        from tcl_tv_debloat.inventory import load_catalog
+
+        user_dir = Path(self.tmp.name) / 'user_profiles'
+        user_dir.mkdir()
+        valid_profile = {
+            'schema_version': 1,
+            'name': 'Custom Community Profile',
+            'manufacturer': 'TCL',
+            'product': 'CUSTOM_MODEL',
+            'fingerprint': 'TCL/CUSTOM_MODEL/test:14/ABC/1:user/release-keys',
+            'rules': {
+                'com.example.custom': {
+                    'version_code': 1,
+                    'version_name': '1.0',
+                    'category': 'optional',
+                }
+            },
+        }
+        (user_dir / 'valid.json').write_text(json.dumps(valid_profile), encoding='utf-8')
+        (user_dir / 'corrupt.json').write_text('{bad json', encoding='utf-8')
+        (user_dir / 'leaked.json').write_text(json.dumps({**valid_profile, 'hardware_id': 'SECRET'}), encoding='utf-8')
+
+        catalog = load_catalog(user_dir)
+        names = [p['name'] for p in catalog['profiles']]
+        self.assertIn('Custom Community Profile', names)
+        self.assertEqual(names.count('Custom Community Profile'), 1)

@@ -50,7 +50,7 @@ class Store:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if os.name != 'nt':
             self.root.chmod(0o700)
-        for k in KINDS:
+        for k in (*KINDS, 'profiles'):
             subdir = self.root / k
             subdir.mkdir(exist_ok=True, mode=0o700)
             if os.name != 'nt':

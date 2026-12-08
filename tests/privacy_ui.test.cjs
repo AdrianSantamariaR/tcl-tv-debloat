@@ -409,3 +409,42 @@ test('per-package undo on a saved apply journal requests restore_preview for onl
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('health bars, LAN discovery chips and scan diff panel work cleanly', async () => {
+  const health = { mem_total_mb: 2048, mem_available_mb: 800, storage_total_mb: 8192, storage_available_mb: 4096 };
+  const inv1 = { ...snapshot([]), id: 'inv-before', captured_at: '2026-10-10T10:00:00Z', health };
+  const inv2 = { ...snapshot([]), id: 'inv-after', captured_at: '2026-10-10T11:00:00Z', health };
+  const diffResult = {
+    firmware_changed: true,
+    firmware_changes: { fingerprint: { before: 'v1', after: 'v2' } },
+    state_changes: [{ package: 'com.example.optional', label: 'Optional content app', before: 0, after: 3 }],
+    privacy_changes: [{ control_id: 'tcl_bi_reporting', label: 'TCL BI reporting', before: '1', after: '0' }],
+    version_changes: [],
+    packages_added: [],
+    packages_removed: []
+  };
+  const flow = {
+    sessions: [inv2, inv1],
+    discover: { id: 'disc-job' },
+    'jobs/disc-job': completedJob({ status: 'complete', subnet: '192.168.1.0/24', port: 5555, candidates: [{ address: '192.168.1.42:5555', ip: '192.168.1.42', port: 5555, hostname: 'tcl-tv.local' }], message: 'Found 1 device(s).' }),
+    diff: { id: 'diff-job' },
+    'jobs/diff-job': completedJob(diffResult)
+  };
+  const { page, errors } = await openApp(inv1, preview(), [], flow);
+  // Check health bars rendered
+  assert.match(await page.locator('#rail-tv-health').innerText(), /800 MB free/);
+  // Check Compare Scans diff panel
+  await page.locator('#diff-panel > summary').click();
+  await page.locator('#compare-scans').click();
+  await page.waitForFunction(() => !document.getElementById('diff-output').hidden);
+  assert.match(await page.locator('#diff-output').innerText(), /Firmware \/ device changes/);
+  assert.match(await page.locator('#diff-output').innerText(), /Optional content app/);
+  // Check LAN discovery chip click-to-fill
+  await page.locator('#new-scan').click();
+  if (!await page.locator('#connect-details').evaluate(node => node.open)) await page.locator('#connect-details > summary').click();
+  await page.locator('#discover-tvs').click();
+  await page.locator('.discover-chip').first().click();
+  assert.equal(await page.locator('#address').inputValue(), '192.168.1.42:5555');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
