@@ -155,8 +155,13 @@ class ServerTests(unittest.TestCase):
 
         status, _ = self.request('/?v=1')
         self.assertEqual(status, 200)
-        status, _ = self.request('/i18n.js')
-        self.assertEqual(status, 200)
+        c = http.client.HTTPConnection('127.0.0.1', self.port)
+        c.request('GET', '/i18n.js')
+        r = c.getresponse()
+        r.read()
+        c.close()
+        self.assertEqual(r.status, 200)
+        self.assertTrue(r.getheader('Content-Type').startswith('text/javascript'))
 
         status, body = self.request(
             '/api/connect',

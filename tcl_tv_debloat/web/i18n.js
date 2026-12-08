@@ -2,16 +2,14 @@
 
 // Lightweight EN / ES UI localization. Defaults to English and restores exact original text on switch.
 (function () {
+  // Static labels only: dynamically updated headings (#scan, #plan-title, #execute, #result-heading)
+  // are intentionally excluded so status/error states are never overwritten with wrong text.
   const ES = {
     '#setup-heading': 'Conecta tu TV',
     '#choose-heading': '¿Qué quieres hacer?',
-    '#plan-title': 'Revisa tus cambios',
-    '#result-heading': 'Cambios guardados',
-    '#scan': 'Escanear TV',
     '#refresh-devices': 'Actualizar',
     '#discover-tvs': 'Buscar en la red',
     '#preview': 'Revisar cambios',
-    '#execute': 'Aplicar cambios',
     '#edit-selection': 'Volver',
     '#continue-scan': 'Hacer más cambios',
     '#undo-latest': 'Deshacer estos cambios',
@@ -40,7 +38,7 @@
     '#use-hdmi strong': 'HDMI y TV en directo',
     '#use-hdmi .goal-desc': 'Reduce apps smart opcionales. Mantiene entradas y canales.',
     '#use-basic strong': 'Usar TV sin cuenta de Google',
-    '#use-basic .goal-desc': 'Guía manual. Requiere restablecimiento de fábrica.',
+    '#use-basic .goal-desc': 'Guía manual. Requiere restablecimiento de fábrica; la recuperación no puede deshacerlo.',
     '#advanced-details > summary .sum-text': 'Avanzado',
     '#privacy-guide > summary .sum-text': 'Opciones manuales de privacidad',
     '#history-details > summary .sum-text': 'Recuperación e historial',
@@ -63,16 +61,15 @@
     for (const [selector, esText] of Object.entries(ES)) {
       const node = document.querySelector(selector);
       if (!node) continue;
-      if (!originals.has(selector)) originals.set(selector, node.textContent);
-      // Preserve child <svg> icons inside buttons by updating only the last text node when present.
-      const hasSvg = node.querySelector('svg');
-      if (hasSvg) {
-        const textNode = [...node.childNodes].reverse().find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+      // Preserve child elements (<svg>, <small>, etc.) by updating only the matching text node.
+      if (node.childElementCount > 0) {
+        const textNode = [...node.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
         if (textNode) {
           if (!originals.has(selector + ':text')) originals.set(selector + ':text', textNode.textContent);
           textNode.textContent = mode === 'es' ? esText : originals.get(selector + ':text');
         }
       } else {
+        if (!originals.has(selector)) originals.set(selector, node.textContent);
         node.textContent = mode === 'es' ? esText : originals.get(selector);
       }
     }

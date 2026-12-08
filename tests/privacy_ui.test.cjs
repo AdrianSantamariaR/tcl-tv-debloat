@@ -475,9 +475,15 @@ test('language toggle switches UI between English and Spanish cleanly', async ()
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'es');
   assert.equal(await page.locator('#choose-heading').innerText(), '¿Qué quieres hacer?');
   assert.equal(await page.locator('#lang-toggle').innerText(), 'EN');
+  // Child <svg> icons and <small> subtitles must be preserved.
+  assert.equal(await page.locator('#rescan svg').count(), 1);
+  assert.equal(await page.locator('#advanced-details > summary .sum-text small').count(), 1);
+  assert.match(await page.locator('#search').getAttribute('placeholder'), /Buscar/);
   await page.locator('#lang-toggle').click();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
   assert.equal(await page.locator('#choose-heading').innerText(), 'What would you like to do?');
+  assert.equal(await page.locator('#advanced-details > summary .sum-text small').count(), 1);
+  assert.match(await page.locator('#search').getAttribute('placeholder'), /Search/);
   assert.deepEqual(errors, []);
   await page.close();
 });
