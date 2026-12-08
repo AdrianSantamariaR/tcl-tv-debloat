@@ -94,6 +94,14 @@ class ServerTests(unittest.TestCase):
         ]
         self.operation('apply', {'plan_id': plan})
         self.assertEqual(json.loads(self.state.read_text())['packages']['com.example.optional']['enabled'], 3)
+        import io
+        import zipfile
+
+        status, zip_bytes = self.request(f'/api/plans/{plan}/bundle.zip')
+        self.assertEqual(status, 200)
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+            self.assertEqual(set(zf.namelist()), {'plan.json', 'restore.py', 'README.txt'})
+            self.assertEqual(json.loads(zf.read('plan.json'))['id'], plan)
         inv = self.operation('scan', {'serial': 'fixture-tv', 'deep': False})['result_id']
         undo = self.operation('restore_preview', {'inventory_id': inv, 'source_plan_id': plan})['result_id']
         self.operation('restore', {'plan_id': undo})

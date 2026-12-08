@@ -394,3 +394,29 @@ def export_recovery(journal):
         "raise SystemExit(main(['restore', '--journal', str(journal)]))\n"
     )
     return {'plan.json': json.dumps(journal, indent=2), 'restore.py': script}
+
+
+def export_recovery_zip(journal) -> bytes:
+    """Create a self-contained ZIP recovery bundle with plan.json, restore.py and README.txt."""
+    import io
+    import zipfile
+
+    files = export_recovery(journal)
+    readme = (
+        'TCL TV Debloat — Recovery Bundle\n'
+        '================================\n\n'
+        'Keep this archive private: plan.json contains your TV device identity and recorded states.\n\n'
+        'To restore your TV to the original recorded states:\n'
+        '1. Extract this ZIP into a folder.\n'
+        '2. Make sure the TV is awake, connected over ADB, and tcl-tv-debloat is installed.\n'
+        '3. Run either:\n'
+        '     python restore.py\n'
+        '   or:\n'
+        '     tcl-tv-debloat restore --journal plan.json\n'
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr('plan.json', files['plan.json'])
+        zf.writestr('restore.py', files['restore.py'])
+        zf.writestr('README.txt', readme)
+    return buf.getvalue()

@@ -6,8 +6,15 @@ history.replaceState(null, '', location.pathname);
 let inventory = null, plan = null, selection = {}, privacySelection = new Set(), currentJob = null, readiness = null, busy = false;
 let quickActionRunning = false, suggestionsActive = false;
 let flowStage = 'connect', goalChosen = false, resultJournal = null, pendingConnectionSerial = null;
-let privateDataDir = '', stopRequested = false;
+let privateDataDir = '', stopRequested = false, activePermissionGroup = null;
 let supportedPrivacyControls = new Set(['tcl_bi_reporting', 'tcl_diagnostics']);
+const permissionGroups = {
+  microphone_camera: { label: 'Microphone & Camera', perms: new Set(['android.permission.RECORD_AUDIO','android.permission.CAMERA']) },
+  location: { label: 'Location', perms: new Set(['android.permission.ACCESS_FINE_LOCATION','android.permission.ACCESS_COARSE_LOCATION','android.permission.ACCESS_BACKGROUND_LOCATION']) },
+  usage_logs: { label: 'Usage & Diagnostics', perms: new Set(['android.permission.PACKAGE_USAGE_STATS','android.permission.READ_LOGS','android.permission.DUMP','android.permission.GET_TASKS']) },
+  identity_accounts: { label: 'Accounts & Identity', perms: new Set(['android.permission.GET_ACCOUNTS','android.permission.READ_PHONE_STATE','android.permission.READ_CONTACTS']) },
+  background_overlay: { label: 'Boot & Overlay', perms: new Set(['android.permission.RECEIVE_BOOT_COMPLETED','android.permission.SYSTEM_ALERT_WINDOW']) }
+};
 const featurePackages = {casting:/mediashell|miracast|airplay|magiconnect|tclhome/i,voice:/katniss|smartalexa|android.tts/i,accessibility:/hearaid|talkback|android.tts/i,streaming:/netflix|disney|youtube|spotify|amazonvideo|atresplayer|movistar|rtve|wbd.stream|android.videos|tcl.channelplus/i};
 const optionalExtras = new Set(['com.tcl.repairguide','com.tcl.ocean.instructions','com.google.android.feedback','com.tcl.logkit','com.android.dreams.basic','com.google.android.apps.tv.dreamx','com.android.wallpaper.livepicker','com.android.printspooler','com.google.android.syncadapters.calendar','com.google.android.play.games','tv.samba.ssm.ui']);
 function retainedFeatures(p) {
@@ -118,6 +125,8 @@ function setBusy(value) {
   $('clear-selection').disabled = locked || !selectedCount();
   $('download-profile-draft').disabled = locked || !inventory;
   $('download-profile-draft-banner').disabled = locked || !inventory;
+  $('download-report').disabled = locked || !inventory;
+  $('download-recovery-zip').disabled = locked || !canUndo(resultJournal) || !changeCount(resultJournal);
   for (const id of ['device','address','pair-address','pair-code','source-journal','intended-use','basic-reset-ack','state-filter']) $(id).disabled = locked;
   document.querySelectorAll('#feature-preferences input').forEach(input => { input.disabled = locked; });
   $('undo-latest').disabled = locked || !canUndo(resultJournal) || !changeCount(resultJournal);
@@ -216,9 +225,38 @@ function setInventory(value, fresh=false) {
   $('rail-tv-stats').replaceChildren();
   for (const [key, text] of [['all','Apps'],['optional','Optional'],['protected','Protected']]) { const box = el('div', undefined, key); box.append(el('span', text), el('b', all[key])); $('rail-tv-stats').append(box); }
   renderHealth(value.health);
+  activePermissionGroup = null;
+  renderPermissionRadar();
   renderPackages(); renderPrivacy();
   if (goalChosen && fresh && $('intended-use').value !== 'basic') prepareSuggestions();
   renderGuidedSummary(); setBusy(busy);
+}
+function packageMatchesPermGroup(p, groupId) {
+  const group = permissionGroups[groupId];
+  if (!group) return true;
+  if ([2,3,4].includes(p.enabled_state)) return false;
+  const allPerms = [...(p.granted_permissions || []), ...(p.adb_requested_permissions || [])];
+  return allPerms.some(perm => group.perms.has(perm));
+}
+function renderPermissionRadar() {
+  const card = $('permission-radar-card'), host = $('permission-radar');
+  host.replaceChildren();
+  if (!inventory?.packages?.length) { card.hidden = true; return; }
+  for (const [id, meta] of Object.entries(permissionGroups)) {
+    const count = inventory.packages.filter(p => packageMatchesPermGroup(p, id)).length;
+    if (!count) continue;
+    const pill = el('button', meta.label + ' (' + count + ')', 'radar-pill');
+    pill.type = 'button';
+    pill.dataset.permGroup = id;
+    pill.setAttribute('aria-pressed', String(activePermissionGroup === id));
+    pill.addEventListener('click', () => {
+      activePermissionGroup = activePermissionGroup === id ? null : id;
+      renderPermissionRadar();
+      renderPackages();
+    });
+    host.append(pill);
+  }
+  card.hidden = !host.childElementCount;
 }
 function renderHealth(health) {
   const host = $('rail-tv-health');
@@ -283,6 +321,7 @@ function renderPackages() {
     if (stateFilter === 'enabled' && ![0,1].includes(p.enabled_state)) continue;
     if (stateFilter === 'disabled' && ![2,3,4].includes(p.enabled_state)) continue;
     if (stateFilter === 'selected' && selection[p.package] !== 'disable') continue;
+    if (activePermissionGroup && !packageMatchesPermGroup(p, activePermissionGroup)) continue;
     if (![p.package,p.label,p.purpose].join(' ').toLowerCase().includes(query)) continue;
     shown++;
     const row = el('article', undefined, 'package'), description = el('div');
@@ -384,6 +423,8 @@ function showPlan(value) {
     $('recovery-meta').textContent = 'Saved ' + new Date(savedAt).toLocaleString();
     $('recovery-path').textContent = privateDataDir ? privateDataDir + '/plans/' + value.id + '.json' : 'Journal ' + value.id;
     $('download-recovery').disabled = busy || !changes.length;
+    $('download-recovery-zip').hidden = restoring || !canUndo(value);
+    $('download-recovery-zip').disabled = busy || !canUndo(value) || !changes.length;
   }
   showStage(reviewing ? 'review':'result'); setBusy(busy);
 }
@@ -568,6 +609,69 @@ bind('compare-scans','click',async () => {
 });
 bind('download-plan','click',() => { if (plan) download('plan.json',JSON.stringify(plan,null,2)); });
 bind('download-recovery','click',() => { if (hasRecoveryRecord(resultJournal)) download((resultJournal.mode === 'restore' ? 'tv-restoration-' : 'tv-recovery-') + resultJournal.id + '.json',JSON.stringify(resultJournal,null,2)); });
+bind('download-recovery-zip','click',async () => {
+  if (!canUndo(resultJournal)) throw new Error('Choose a saved apply journal with verified recovery.');
+  const response = await fetch('/api/plans/' + resultJournal.id + '/bundle.zip', {headers:{'X-Session-Token':token}});
+  if (!response.ok) throw new Error('Could not export recovery bundle.');
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = el('a'); anchor.href = url; anchor.download = 'tv-recovery-' + resultJournal.id + '.zip'; anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+function buildAuditReportMarkdown(inv) {
+  const d = inv.device || {}, pkgs = inv.packages || [];
+  const enabled = pkgs.filter(p => [0,1].includes(p.enabled_state)).length;
+  const disabled = pkgs.filter(p => [2,3,4].includes(p.enabled_state)).length;
+  const lines = [
+    '# TV Audit Report — ' + [d.manufacturer, d.model || d.product].filter(Boolean).join(' '),
+    '',
+    '- **Android:** ' + (d.android || 'Unknown'),
+    '- **Firmware:** `' + (d.fingerprint || 'unknown') + '`',
+    '- **Captured at:** ' + (inv.captured_at || 'unknown'),
+    '- **Identifiers:** redacted (sanitized report)',
+    '- **Packages:** ' + pkgs.length + ' total (' + enabled + ' enabled, ' + disabled + ' disabled)',
+    ''
+  ];
+  if (inv.health) {
+    lines.push('## Device Health', '');
+    if (inv.health.mem_total_mb) lines.push('- **RAM:** ' + inv.health.mem_available_mb + ' MB free / ' + inv.health.mem_total_mb + ' MB');
+    if (inv.health.storage_total_mb) lines.push('- **Storage:** ' + (inv.health.storage_available_mb / 1024).toFixed(1) + ' GB free / ' + (inv.health.storage_total_mb / 1024).toFixed(1) + ' GB');
+    lines.push('');
+  }
+  lines.push('## Permission & Privacy Radar (Enabled Apps)', '');
+  for (const [id, meta] of Object.entries(permissionGroups)) {
+    const matched = pkgs.filter(p => packageMatchesPermGroup(p, id));
+    if (!matched.length) continue;
+    lines.push('### ' + meta.label + ' (' + matched.length + ')', '');
+    for (const p of matched.slice(0, 20)) lines.push('- **' + p.label + '** (`' + p.package + '`) [' + p.category + ']');
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+bind('download-report','click',() => {
+  if (!inventory) throw new Error('Scan a TV before exporting an audit report.');
+  download('tv-audit-report.md', buildAuditReportMarkdown(inventory));
+});
+function applyTheme(mode) {
+  if (mode === 'dark' || mode === 'light') {
+    document.documentElement.dataset.theme = mode;
+    localStorage.setItem('tv-theme', mode);
+  }
+  const active = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  $('theme-toggle').textContent = active === 'dark' ? 'Light' : 'Dark';
+}
+applyTheme(localStorage.getItem('tv-theme') || '');
+bind('theme-toggle','click',() => {
+  const current = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  applyTheme(current === 'dark' ? 'light' : 'dark');
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && flowStage === 'choose' && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) {
+    e.preventDefault();
+    $('advanced-details').open = true;
+    $('search').focus();
+  }
+});
 bind('download-validation','click',() => { const report = functionalChecks.report(); download('tv-checks-' + report.source_apply_journal_id + '.json',JSON.stringify(report,null,2)); });
 bind('download-restore','click',async () => { if (!canUndo(plan)) throw new Error('Choose a saved apply journal with verified recovery.'); const files = await operation('export',{plan_id:plan.id}); download('restore.py',files['restore.py']); });
 (async () => {

@@ -104,6 +104,13 @@ class Handler(BaseHTTPRequestHandler):
                 value = app.store.list(path.split('/')[-1])
             elif path.startswith(('/api/sessions/', '/api/plans/', '/api/jobs/')):
                 parts = path.split('/')
+                if len(parts) == 5 and parts[2] == 'plans' and parts[4] == 'bundle.zip':
+                    from .plans import export_recovery_zip
+
+                    identifier(parts[3])
+                    bundle = export_recovery_zip(app.store.load('plans', parts[3]))
+                    self.respond(200, bundle, 'application/zip')
+                    return
                 if len(parts) != 4:
                     raise ValueError('Invalid record path.')
                 identifier(parts[3])

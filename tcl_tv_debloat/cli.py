@@ -12,6 +12,7 @@ from .discover import discover_adb_hosts
 from .inventory import diff_inventories, export_profile_draft, load_catalog, validate_catalog
 from .privacy import CONTROLS
 from .rea import Rea, check_prerequisites
+from .report import audit_permissions, generate_markdown_report
 from .store import Store, verified_recovery
 
 
@@ -57,6 +58,14 @@ def main(argv=None):
     diff_cmd.add_argument('--before', required=True)
     diff_cmd.add_argument('--after', required=True)
     diff_cmd.add_argument('--out')
+    audit_cmd = commands.add_parser('audit', help='Summarize sensitive permissions held by enabled apps')
+    audit_cmd.add_argument('--inventory', required=True)
+    audit_cmd.add_argument('--out')
+    report_cmd = commands.add_parser('report', help='Generate a sanitized Markdown audit report')
+    report_cmd.add_argument('--inventory', required=True)
+    report_cmd.add_argument('--before', help='Optional earlier inventory to include a before/after diff')
+    report_cmd.add_argument('--include-identifiers', action='store_true')
+    report_cmd.add_argument('--out')
     export_profile = commands.add_parser(
         'export-profile', help='Export a sanitized firmware profile draft (without device serials)'
     )
@@ -112,6 +121,25 @@ def main(argv=None):
                 Path(args.out).write_text(output + '\n', encoding='utf-8')
             else:
                 print(output)
+            return 0
+        if command == 'audit':
+            result = audit_permissions(read_json(args.inventory))
+            output = json.dumps(result, indent=2, ensure_ascii=False)
+            if args.out:
+                Path(args.out).write_text(output + '\n', encoding='utf-8')
+            else:
+                print(output)
+            return 0
+        if command == 'report':
+            md = generate_markdown_report(
+                read_json(args.inventory),
+                before=read_json(args.before) if args.before else None,
+                include_identifiers=args.include_identifiers,
+            )
+            if args.out:
+                Path(args.out).write_text(md, encoding='utf-8')
+            else:
+                print(md, end='')
             return 0
         if command == 'export-profile':
             result = export_profile_draft(read_json(args.inventory))

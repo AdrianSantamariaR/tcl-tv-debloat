@@ -448,3 +448,22 @@ test('health bars, LAN discovery chips and scan diff panel work cleanly', async 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('permission radar pills filter installed apps and theme toggle persists', async () => {
+  const micPkg = { ...packageRecord, package: 'com.example.mic', label: 'Mic App', granted_permissions: ['android.permission.RECORD_AUDIO'], enabled_state: 0 };
+  const plainPkg = { ...packageRecord, package: 'com.example.plain', label: 'Plain App', granted_permissions: [], enabled_state: 0 };
+  const inv = snapshot([]);
+  inv.packages = [micPkg, plainPkg];
+  const { page, errors } = await openApp(inv);
+  assert.equal(await page.locator('#permission-radar-card').isVisible(), true);
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 2 of 2 apps/);
+  await page.locator('button[data-perm-group="microphone_camera"]').click();
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 1 of 2 apps/);
+  await page.locator('button[data-perm-group="microphone_camera"]').click();
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 2 of 2 apps/);
+  await page.locator('#theme-toggle').click();
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  assert.ok(['dark', 'light'].includes(theme));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
