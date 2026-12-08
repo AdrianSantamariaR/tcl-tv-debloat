@@ -1,6 +1,6 @@
 # Reduce Tracking
 
-Select **Reduce TCL reporting** to review only reporting controls. Under **Advanced**, the optional shortcut **Reduce TCL tracking now** runs a fresh scan, applies supported TCL BI and diagnostic flags that need changes, saves verified recovery, and verifies each value. It makes zero package changes. You can also select individual controls alongside package choices through the standard preview and apply flow. These controls do not prove that all tracking, logs, cookies, or queued reports stopped.
+Select **Reduce TCL reporting** to review only reporting controls. Under **Advanced**, the shortcut **Reduce TCL tracking now** runs a fresh scan and applies supported TCL BI and diagnostic flags. It saves verified recovery and verifies each value. It makes zero package changes. You can also select individual controls alongside package choices through the standard preview and apply flow. These controls do not prove that all tracking, logs, cookies, or queued reports stopped.
 
 Automatic reporting changes are available only for the reviewed TCL Android 12 firmware and exact versions of the owner TCL applications. You can scan other TVs, but these switches stay disabled until their firmware is reviewed. Core TTVS stays enabled because it provides device services, updates, and casting.
 
@@ -43,6 +43,6 @@ TCL describes connected TV data services in its [TV data information](https://ww
 
 ## Network Verification
 
-A passive capture on a computer on the same LAN can see local broadcasts and traffic to that computer, but it misses direct TV Internet connections. Such a capture cannot prove that telemetry stopped. A full network check requires a capture point on the TV route to the Internet, such as a router capture or a mirrored switch port. Encrypted traffic can show destination hosts without showing payload contents.
+A passive capture on a computer on the same LAN sees local broadcasts and traffic to that computer. It misses direct TV Internet connections. Such a capture cannot prove that telemetry stopped. A full network check requires a capture point on the TV route to the Internet, such as a router capture or a mirrored switch port. Encrypted traffic can show destination hosts without showing payload contents.
 
 Do not share traffic captures or personal recovery journals in public issues or pull requests. They can contain local identifiers and private traffic data.

@@ -84,7 +84,8 @@ Install the package with the commands in [README.md](../README.md#install-and-st
    ```sh
    tcl-tv-debloat analyze --inventory inventory.json --out inventory-deep.json
    ```
-6. Create `selection.json` with only approved packages, such as `{"com.tcl.channelplus": "disable"}`, then save a preview:
+   Use `inventory-deep.json` in Step 6 if this command succeeds.
+6. Create `selection.json` with only approved packages. For example: `{"com.tcl.channelplus": "disable"}` (format example only, not a universal recommendation). Then save a preview:
    ```sh
    tcl-tv-debloat preview --inventory inventory.json --selection selection.json --out plan.json
    ```
@@ -93,11 +94,13 @@ Install the package with the commands in [README.md](../README.md#install-and-st
    ```sh
    tcl-tv-debloat apply --plan plan.json --yes --out journal.json
    ```
+   A failed command can still have changed the TV before the response was lost.
 8. Check the exit code and every journal entry. Then run a fresh scan and compare before and after:
    ```sh
    tcl-tv-debloat scan --serial YOUR_ADB_SERIAL --out inventory-after.json
    tcl-tv-debloat diff --before inventory.json --after inventory-after.json
    ```
+   The diff confirms package states and flags only. It does not confirm playback, remote operation, or stopped telemetry.
 
 ## Undo Changes
 
