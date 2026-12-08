@@ -1,26 +1,87 @@
-import unittest,tempfile,json,io
+import io
+import json
+import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import patch
-from tests.support import fake_adb,fixture_catalog
+
 from tcl_tv_debloat.app import Application
-from tcl_tv_debloat.store import Store
-from tcl_tv_debloat.rea import Rea
 from tcl_tv_debloat.cli import main
+from tcl_tv_debloat.rea import Rea
+from tcl_tv_debloat.store import Store
+from tests.support import fake_adb, fixture_catalog
+
 
 class CliTests(unittest.TestCase):
     def test_cli_confirmation_and_browser_share_journal(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);adb,path=fake_adb(root);app=Application(adb,Store(root/'data'),fixture_catalog(),Rea())
-            inv=app.run('scan',{'serial':'fixture-tv','deep':False});plan=app.run('preview',{'inventory_id':inv['id'],'selection':{'com.example.optional':'disable'}})
-            file=root/'plan.json';file.write_text(json.dumps(plan))
-            with patch('tcl_tv_debloat.cli.make_app',return_value=app),patch('builtins.input',return_value='no'),patch('sys.stdout',new_callable=io.StringIO):
-                self.assertEqual(main(['apply','--plan',str(file)]),1)
-                self.assertEqual(json.loads(path.read_text())['packages']['com.example.optional']['enabled'],0)
-                self.assertEqual(main(['apply','--plan',str(file),'--yes']),0)
-            self.assertEqual(app.store.load('plans',plan['id'])['status'],'complete')
+            root = Path(tmp)
+            adb, path = fake_adb(root)
+            app = Application(adb, Store(root / 'data'), fixture_catalog(), Rea())
+            inv = app.run('scan', {'serial': 'fixture-tv', 'deep': False})
+            plan = app.run('preview', {'inventory_id': inv['id'], 'selection': {'com.example.optional': 'disable'}})
+            file = root / 'plan.json'
+            file.write_text(json.dumps(plan))
+            with (
+                patch('tcl_tv_debloat.cli.make_app', return_value=app),
+                patch('builtins.input', return_value='no'),
+                patch('sys.stdout', new_callable=io.StringIO),
+            ):
+                self.assertEqual(main(['apply', '--plan', str(file)]), 1)
+                self.assertEqual(json.loads(path.read_text())['packages']['com.example.optional']['enabled'], 0)
+                self.assertEqual(main(['apply', '--plan', str(file), '--yes']), 0)
+            self.assertEqual(app.store.load('plans', plan['id'])['status'], 'complete')
+
     def test_packaged_assets_and_guidance_load_from_package(self):
         import tcl_tv_debloat
         from tcl_tv_debloat.inventory import load_catalog
-        root=Path(tcl_tv_debloat.__file__).parent
-        self.assertEqual(len(load_catalog()['packages']),142)
-        for name in ['index.html','app.js','style.css']:self.assertTrue((root/'web'/name).is_file())
+
+        root = Path(tcl_tv_debloat.__file__).parent
+        self.assertEqual(len(load_catalog()['packages']), 142)
+        for name in ['index.html', 'app.js', 'style.css']:
+            self.assertTrue((root / 'web' / name).is_file())
+
+    def test_cli_doctor_scan_preview_privacy_and_error_handling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            adb, _ = fake_adb(root, states={'com.example.optional': 0, 'android': 0, 'com.tcl.ttvs': 0})
+            catalog = fixture_catalog()
+            catalog['profiles'][0]['privacy_controls'] = ['tcl_bi_reporting']
+            catalog['profiles'][0]['rules']['com.tcl.ttvs'] = {
+                'version_code': 7,
+                'version_name': '1.0',
+                'category': 'protected',
+                'reason': 'TCL TV services',
+                'verification': 'observed',
+                'features': ['Core TV services'],
+            }
+            app = Application(adb, Store(root / 'data'), catalog, Rea())
+            inv_file = root / 'inv.json'
+            plan_file = root / 'plan.json'
+            with (
+                patch('tcl_tv_debloat.cli.make_app', return_value=app),
+                patch('sys.stdout', new_callable=io.StringIO) as out,
+            ):
+                self.assertEqual(main(['doctor']), 0)
+                doctor = json.loads(out.getvalue())
+                self.assertTrue(doctor['standard_ready'])
+            with patch('tcl_tv_debloat.cli.make_app', return_value=app):
+                self.assertEqual(main(['scan', '--serial', 'fixture-tv', '--out', str(inv_file)]), 0)
+                self.assertEqual(
+                    main(
+                        [
+                            'preview',
+                            '--inventory',
+                            str(inv_file),
+                            '--privacy',
+                            'tcl_bi_reporting',
+                            '--out',
+                            str(plan_file),
+                        ]
+                    ),
+                    0,
+                )
+            plan = json.loads(plan_file.read_text(encoding='utf-8'))
+            self.assertEqual([c['control_id'] for c in plan['setting_changes']], ['tcl_bi_reporting'])
+            with patch('tcl_tv_debloat.cli.make_app', return_value=app), patch('sys.stderr', new_callable=io.StringIO):
+                self.assertEqual(main(['apply', '--plan', str(root / 'missing.json'), '--yes']), 1)

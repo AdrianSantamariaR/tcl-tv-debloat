@@ -7,7 +7,11 @@ const path = require('node:path');
 const { chromium } = require(process.env.UI_PLAYWRIGHT_MODULE_PATH || 'playwright');
 const web = path.join(__dirname, '../tcl_tv_debloat/web');
 let browser;
-before(async () => { browser = await chromium.launch({ executablePath: process.env.UI_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true }); });
+before(async () => {
+  const launchOptions = { headless: true };
+  if (process.env.UI_CHROME_PATH) launchOptions.executablePath = process.env.UI_CHROME_PATH;
+  browser = await chromium.launch(launchOptions);
+});
 after(async () => { await browser?.close(); });
 const control = (id, value, overrides = {}) => ({ control_id:id, label:id === 'tcl_bi_reporting' ? 'TCL BI statistics' : 'TCL diagnostics', purpose:'Optional reporting', reason:'Observed on this firmware', features:['Reporting'], evidence:[], eligible:true, current_value:value, read_status:'complete', diagnostic:'', namespace:'global', key:id, target_value:'0', verification:'observed', guidance_level:'exact_firmware', ...overrides });
 const packageRecord = { package:'com.example.optional', label:'Optional content app', purpose:'Entertainment', category:'optional', enabled_state:0, disable_eligible:true, features:['Content'], verification:'observed', guidance_level:'exact_firmware', evidence:[], limitations:[], granted_permissions:[], adb_requested_permissions:[], device_paths:[] };

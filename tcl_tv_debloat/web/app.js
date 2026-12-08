@@ -7,6 +7,7 @@ let inventory = null, plan = null, selection = {}, privacySelection = new Set(),
 let quickActionRunning = false, suggestionsActive = false;
 let flowStage = 'connect', goalChosen = false, resultJournal = null, pendingConnectionSerial = null;
 let privateDataDir = '', stopRequested = false;
+let supportedPrivacyControls = new Set(['tcl_bi_reporting', 'tcl_diagnostics']);
 const featurePackages = {casting:/mediashell|miracast|airplay|magiconnect|tclhome/i,voice:/katniss|smartalexa|android.tts/i,accessibility:/hearaid|talkback|android.tts/i,streaming:/netflix|disney|youtube|spotify|amazonvideo|atresplayer|movistar|rtve|wbd.stream|android.videos|tcl.channelplus/i};
 const optionalExtras = new Set(['com.tcl.repairguide','com.tcl.ocean.instructions','com.google.android.feedback','com.tcl.logkit','com.android.dreams.basic','com.google.android.apps.tv.dreamx','com.android.wallpaper.livepicker','com.android.printspooler','com.google.android.syncadapters.calendar','com.google.android.play.games','tv.samba.ssm.ui']);
 function retainedFeatures(p) {
@@ -59,7 +60,7 @@ function renderGuidedSummary() {
 function syncGuidedPrivacy() {
   privacySelection.clear();
   if (inventory && $('guided-privacy').checked) for (const control of inventory.privacy_controls || []) {
-    if (['tcl_bi_reporting','tcl_diagnostics'].includes(control.control_id) && privacyEligible(control)) privacySelection.add(control.control_id);
+    if (supportedPrivacyControls.has(control.control_id) && privacyEligible(control)) privacySelection.add(control.control_id);
   }
   renderPrivacy();
 }
@@ -214,7 +215,7 @@ function renderPrivacy() {
   $('reporting-paths').replaceChildren(); $('reporting-paths').hidden = true;
   if (!inventory) return;
   if (!Array.isArray(inventory.privacy_controls)) { $('privacy-controls').append(el('p','Rescan this TV to check TCL reporting controls. This saved inventory does not contain privacy settings.')); return; }
-  const controls = inventory.privacy_controls.filter(c => ['tcl_bi_reporting','tcl_diagnostics'].includes(c.control_id));
+  const controls = inventory.privacy_controls.filter(c => supportedPrivacyControls.has(c.control_id));
   if (!controls.length) $('privacy-controls').append(el('p','No supported TCL reporting controls were found in this inventory. Review the manual controls below.'));
   for (const c of controls) {
     const row = el('article',undefined,'privacy-control'), input = el('input'), label = el('label'), copy = el('div');
@@ -361,7 +362,7 @@ bind('quick-privacy','click',async () => {
   try {
     const fresh = await scanSelected(original.serial);
     if (fresh.status === 'cancelled' || fresh.device.serial !== original.serial || fresh.device.fingerprint !== original.fingerprint || (original.hardware_id && fresh.device.hardware_id !== original.hardware_id)) { status.textContent = 'Stopped: scan cancelled or TV identity changed. No shortcut changes applied.'; return; }
-    const ids = (fresh.privacy_controls || []).filter(c => ['tcl_bi_reporting','tcl_diagnostics'].includes(c.control_id) && privacyEligible(c)).map(c => c.control_id);
+    const ids = (fresh.privacy_controls || []).filter(c => supportedPrivacyControls.has(c.control_id) && privacyEligible(c)).map(c => c.control_id);
     if (!ids.length) {
       const supported = (fresh.privacy_controls || []).filter(c => c.eligible && c.read_status === 'complete');
       status.textContent = supported.length && supported.every(c => c.current_value === '0') ? 'Supported TCL controls are already off. No changes needed.' : 'No supported changes available. Review the scan details.'; return;
@@ -424,6 +425,16 @@ bind('download-recovery','click',() => { if (hasRecoveryRecord(resultJournal)) d
 bind('download-validation','click',() => { const report = functionalChecks.report(); download('tv-checks-' + report.source_apply_journal_id + '.json',JSON.stringify(report,null,2)); });
 bind('download-restore','click',async () => { if (!canUndo(plan)) throw new Error('Choose a saved apply journal with verified recovery.'); const files = await operation('export',{plan_id:plan.id}); download('restore.py',files['restore.py']); });
 (async () => {
-  try { const status = await api('status'); privateDataDir = status.data_dir; $('storage').textContent = 'Private data: ' + status.data_dir + ' · Processing stays on this computer.'; await dependencies(); await devices(); const sessions = await api('sessions'); if (sessions.length) setInventory(sessions[0]); await historyList(); }
-  catch (problem) { error(problem); }
+  try {
+    const status = await api('status');
+    privateDataDir = status.data_dir;
+    if (Array.isArray(status.privacy_control_ids) && status.privacy_control_ids.length) {
+      supportedPrivacyControls = new Set(status.privacy_control_ids);
+    }
+    $('storage').textContent = 'Private data: ' + status.data_dir + ' · Processing stays on this computer.';
+    await dependencies(); await devices();
+    const sessions = await api('sessions');
+    if (sessions.length) setInventory(sessions[0]);
+    await historyList();
+  } catch (problem) { error(problem); }
 })();
