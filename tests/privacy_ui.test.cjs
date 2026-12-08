@@ -370,3 +370,19 @@ test('automatic state verification never treats uncertain or pending changes as 
   assert.equal(report.checks.streaming.result,'untested');
   assert.deepEqual(errors,[]); await page.close();
 });
+
+test('state filter, clear selection and unreviewed firmware notice work cleanly', async () => {
+  const unreviewedPkg = { ...packageRecord, package: 'com.example.unreviewed', label: 'Unreviewed App', category: 'unknown', disable_eligible: false, guidance_level: 'unknown', enabled_state: 3, version_code: 4, version_name: '1.0' };
+  const inv = snapshot([]);
+  inv.packages = [unreviewedPkg];
+  const { page, errors } = await openApp(inv);
+  assert.equal(await page.locator('#unreviewed-firmware-notice').isVisible(), true);
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 1 of 1 apps/);
+  await page.locator('#state-filter').selectOption('enabled');
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 0 of 1 apps/);
+  await page.locator('#state-filter').selectOption('disabled');
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 1 of 1 apps/);
+  assert.equal(await page.locator('#clear-selection').isDisabled(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

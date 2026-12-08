@@ -8,10 +8,10 @@ from pathlib import Path
 from . import __version__
 from .adb import Adb
 from .app import Application
-from .inventory import load_catalog, validate_catalog
+from .inventory import export_profile_draft, load_catalog, validate_catalog
 from .privacy import CONTROLS
 from .rea import Rea, check_prerequisites
-from .store import Store
+from .store import Store, verified_recovery
 
 
 def make_app(data_dir=None):
@@ -46,7 +46,13 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command')
     commands.add_parser('doctor', help='Check standard and optional deep-analysis dependencies')
     commands.add_parser('devices', help='List connected ADB devices and their authorization state')
+    commands.add_parser('history', help='List saved previews, apply journals and recovery points')
     commands.add_parser('validate-catalog', help='Validate packaged catalog.json and firmware profiles')
+    export_profile = commands.add_parser(
+        'export-profile', help='Export a sanitized firmware profile draft (without device serials)'
+    )
+    export_profile.add_argument('--inventory', required=True)
+    export_profile.add_argument('--out')
     serve = commands.add_parser('serve', help='Open the local browser wizard')
     serve.add_argument('--no-browser', action='store_true')
     serve.add_argument('--port', type=int, default=0)
@@ -84,6 +90,14 @@ def main(argv=None):
             }
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0 if not errors else 1
+        if command == 'export-profile':
+            result = export_profile_draft(read_json(args.inventory))
+            output = json.dumps(result, indent=2, ensure_ascii=False)
+            if args.out:
+                Path(args.out).write_text(output + '\n', encoding='utf-8')
+            else:
+                print(output)
+            return 0
         app = make_app(args.data_dir)
         if command == 'serve':
             from .server import serve as launch
@@ -94,6 +108,25 @@ def main(argv=None):
             result = check_prerequisites(app.adb, app.rea)
         elif command == 'devices':
             result = {'devices': app.adb.devices()}
+        elif command == 'history':
+            plans = app.store.list('plans')
+            result = {
+                'data_dir': str(app.store.root),
+                'journals': [
+                    {
+                        'id': p['id'],
+                        'mode': p.get('mode'),
+                        'status': p.get('status'),
+                        'recovery_verified': verified_recovery(p),
+                        'created_at': p.get('created_at'),
+                        'device_model': p.get('device', {}).get('model'),
+                        'device_serial': p.get('device', {}).get('serial'),
+                        'changes': len(p.get('changes', [])) + len(p.get('setting_changes', [])),
+                        'path': str(app.store.root / 'plans' / f'{p["id"]}.json'),
+                    }
+                    for p in plans
+                ],
+            }
         elif command == 'scan':
             result = app.run('scan', {'serial': args.serial, 'deep': args.deep})
         elif command in ('analyze', 'preview'):

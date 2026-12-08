@@ -103,3 +103,26 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(main(['devices']), 0)
                 devices_payload = json.loads(out.getvalue())
                 self.assertEqual([d['serial'] for d in devices_payload['devices']], ['fixture-tv', 'locked-tv'])
+
+    def test_cli_history_and_export_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            adb, _ = fake_adb(root)
+            app = Application(adb, Store(root / 'data'), fixture_catalog(), Rea())
+            inv = app.run('scan', {'serial': 'fixture-tv', 'deep': False})
+            plan = app.run('preview', {'inventory_id': inv['id'], 'selection': {'com.example.optional': 'disable'}})
+            inv_file = root / 'inv.json'
+            draft_file = root / 'draft.json'
+            inv_file.write_text(json.dumps(inv), encoding='utf-8')
+            with (
+                patch('tcl_tv_debloat.cli.make_app', return_value=app),
+                patch('sys.stdout', new_callable=io.StringIO) as out,
+            ):
+                self.assertEqual(main(['history']), 0)
+                hist = json.loads(out.getvalue())
+                self.assertEqual([j['id'] for j in hist['journals']], [plan['id']])
+            self.assertEqual(main(['export-profile', '--inventory', str(inv_file), '--out', str(draft_file)]), 0)
+            draft = json.loads(draft_file.read_text(encoding='utf-8'))
+            self.assertNotIn('hardware_id', draft)
+            self.assertNotIn('serial', draft)
+            self.assertEqual(draft['rules']['com.example.optional']['category'], 'review')

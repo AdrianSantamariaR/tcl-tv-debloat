@@ -89,6 +89,47 @@ def validate_catalog(catalog: dict) -> list[str]:
     return errors
 
 
+def export_profile_draft(inv: dict) -> dict:
+    """Create a sanitized firmware profile skeleton from a scanned inventory (no serial/hardware_id)."""
+    device = inv.get('device') or {}
+    for key in ('manufacturer', 'product', 'fingerprint'):
+        if not isinstance(device.get(key), str) or not device[key].strip():
+            raise ValueError(f'Inventory is missing device {key}; cannot build profile draft.')
+    android = device.get('android') or 'unknown'
+    model = device.get('model') or device['product']
+    rules = {}
+    for p in sorted(inv.get('packages', []), key=lambda item: item.get('package', '')):
+        name = p.get('package')
+        if not isinstance(name, str) or not PACKAGE.fullmatch(name):
+            continue
+        if (
+            type(p.get('version_code')) is not int
+            or not isinstance(p.get('version_name'), str)
+            or not p['version_name']
+        ):
+            continue
+        # Never auto-mark packages as optional without human review.
+        category = 'protected' if p.get('category') == 'protected' else 'review'
+        rules[name] = {
+            'version_code': p['version_code'],
+            'version_name': p['version_name'],
+            'category': category,
+            'reason': p.get('reason') or p.get('purpose') or 'Observed on device; review before enabling changes.',
+            'features': list(p.get('features') or []),
+            'verification': 'observed',
+            'provenance': 'Sanitized draft exported from local inventory; requires review before marking optional.',
+        }
+    return {
+        'schema_version': 1,
+        'name': f'{device["manufacturer"]} {model} Android {android} draft',
+        'manufacturer': device['manufacturer'],
+        'product': device['product'],
+        'fingerprint': device['fingerprint'],
+        'verification': 'observed',
+        'rules': rules,
+    }
+
+
 def identity(adb, serial):
     props = {
         'hardware_id': 'ro.serialno',

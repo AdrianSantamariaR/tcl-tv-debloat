@@ -51,6 +51,8 @@ function renderGuidedSummary() {
   $('guided-privacy').parentElement.hidden = use === 'privacy';
   $('guided-privacy-help').hidden = use === 'privacy';
   $('stale-prompt').hidden = !stale;
+  const unreviewed = !!inventory && !stale && (inventory.packages?.length || 0) > 0 && !inventory.packages.some(p => p.guidance_level === 'exact_firmware');
+  $('unreviewed-firmware-notice').hidden = !unreviewed;
   $('preview').hidden = stale;
   $('scan-warning').hidden = !inventory || inventory.status === 'complete' || stale;
   $('scan-warning').textContent = 'Incomplete scan. Unread apps stay unchanged. See Advanced.';
@@ -113,7 +115,10 @@ function setBusy(value) {
   $('scan').disabled = locked || !readiness?.standard_ready || !$('device').value;
   $('quick-privacy').disabled = locked || !inventory || !readiness?.standard_ready;
   $('suggest-apps').disabled = locked || !inventory || !!inventory.coverage.stale;
-  for (const id of ['device','address','pair-address','pair-code','source-journal','intended-use','basic-reset-ack']) $(id).disabled = locked;
+  $('clear-selection').disabled = locked || !selectedCount();
+  $('download-profile-draft').disabled = locked || !inventory;
+  $('download-profile-draft-banner').disabled = locked || !inventory;
+  for (const id of ['device','address','pair-address','pair-code','source-journal','intended-use','basic-reset-ack','state-filter']) $(id).disabled = locked;
   document.querySelectorAll('#feature-preferences input').forEach(input => { input.disabled = locked; });
   $('undo-latest').disabled = locked || !canUndo(resultJournal) || !changeCount(resultJournal);
   $('continue-scan').disabled = locked || !resultJournal;
@@ -249,9 +254,16 @@ function renderPrivacy() {
 }
 function renderPackages() {
   if (!inventory) return;
-  const query = $('search').value.toLowerCase(), category = $('category').value; $('packages').replaceChildren();
+  const query = $('search').value.toLowerCase(), category = $('category').value, stateFilter = $('state-filter').value;
+  $('packages').replaceChildren();
+  let shown = 0;
   for (const p of inventory.packages) {
-    if ((category !== 'all' && p.category !== category) || ![p.package,p.label,p.purpose].join(' ').toLowerCase().includes(query)) continue;
+    if (category !== 'all' && p.category !== category) continue;
+    if (stateFilter === 'enabled' && ![0,1].includes(p.enabled_state)) continue;
+    if (stateFilter === 'disabled' && ![2,3,4].includes(p.enabled_state)) continue;
+    if (stateFilter === 'selected' && selection[p.package] !== 'disable') continue;
+    if (![p.package,p.label,p.purpose].join(' ').toLowerCase().includes(query)) continue;
+    shown++;
     const row = el('article', undefined, 'package'), description = el('div');
     description.className = 'pkg-main'; description.append(el('h3', p.label), el('code', p.package), el('p', p.purpose), el('small',p.features.length ? 'Affects: ' + p.features.join(', ') : 'Feature impact unknown'));
     const impact = el('p','Unavailable while disabled.','impact-note');
@@ -275,6 +287,7 @@ function renderPackages() {
     });
     row.append(details); $('packages').append(row);
   }
+  $('filtered-count').textContent = 'Showing ' + shown + ' of ' + inventory.packages.length + ' apps.';
   updateSelection();
 }
 function invalidateSnapshot(journal) {
@@ -289,6 +302,7 @@ function updateSelection() {
   $('selected-count').textContent = selectedCount() + ' selected';
   if (goalChosen && $('intended-use').value !== 'basic') $('suggest-apps-status').textContent = selectedCount() ? Object.keys(selection).length + ' apps · ' + privacySelection.size + ' reporting settings' : 'No supported changes selected.';
   $('preview').disabled = busy || quickActionRunning || !inventory || !!inventory.coverage.stale || !selectedCount();
+  $('clear-selection').disabled = busy || quickActionRunning || !selectedCount();
 }
 function showPlan(value) {
   plan = value;
@@ -418,7 +432,41 @@ document.querySelectorAll('#feature-preferences input').forEach(input => input.a
   else {for (const p of inventory?.packages || []) if (retainedFeatures(p).length) delete selection[p.package]; plan = null; $('preview-panel').hidden = true; renderPackages();}
 }));
 document.querySelectorAll('input[name=analysis]').forEach(radio => radio.addEventListener('change',updateScanButton));
-bind('search','input',renderPackages); bind('category','change',renderPackages);
+bind('search','input',renderPackages); bind('category','change',renderPackages); bind('state-filter','change',renderPackages);
+bind('clear-selection','click',() => { clearSelection(); $('guided-privacy').checked = false; renderPackages(); renderPrivacy(); renderGuidedSummary(); setBusy(busy); });
+function buildSanitizedProfileDraft(inv) {
+  const d = inv.device || {};
+  const rules = {};
+  for (const p of [...(inv.packages || [])].sort((a, b) => a.package.localeCompare(b.package))) {
+    if (typeof p.version_code !== 'number' || !p.version_name) continue;
+    rules[p.package] = {
+      version_code: p.version_code,
+      version_name: p.version_name,
+      category: p.category === 'protected' ? 'protected' : 'review',
+      reason: p.reason || p.purpose || 'Observed on device; review before enabling changes.',
+      features: [...(p.features || [])],
+      verification: 'observed',
+      provenance: 'Sanitized draft exported from local inventory; requires review before marking optional.'
+    };
+  }
+  return {
+    schema_version: 1,
+    name: [d.manufacturer || 'TV', d.model || d.product || 'model', 'Android', d.android || 'unknown', 'draft'].join(' '),
+    manufacturer: d.manufacturer || '',
+    product: d.product || '',
+    fingerprint: d.fingerprint || '',
+    verification: 'observed',
+    rules
+  };
+}
+function downloadProfileDraft() {
+  if (!inventory) throw new Error('Scan a TV before exporting a profile draft.');
+  const draft = buildSanitizedProfileDraft(inventory);
+  const slug = (inventory.device.product || inventory.device.model || 'tv').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tv';
+  download('profile-draft-' + slug + '.json', JSON.stringify(draft, null, 2));
+}
+bind('download-profile-draft','click',downloadProfileDraft);
+bind('download-profile-draft-banner','click',downloadProfileDraft);
 bind('preview','click',async () => { const payload = {inventory_id:inventory.id,selection}; if (privacySelection.size) payload.privacy_selection = [...privacySelection]; const p = await operation('preview',payload); showPlan(p); await historyList(); $('plan-title').focus({preventScroll:true}); });
 bind('execute','click',async () => { if (setupNeedsScan(plan?.device.serial)) throw new Error('This TV needs a fresh complete scan after setup changed. Reconnect and scan before applying or restoring a saved preview.'); const result = await operation(plan.mode === 'restore' ? 'restore':'apply',{plan_id:plan.id}); selection = {}; privacySelection.clear(); invalidateSnapshot(result); showPlan(result); await historyList(); });
 bind('cancel','click',async () => { if (currentJob) { await api('jobs/' + currentJob + '/cancel',{}); stopRequested = true; $('cancel').disabled = true; $('progress-phase').textContent = 'Stop requested. Waiting for the current step to finish safely.'; } });
