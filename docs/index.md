@@ -1,13 +1,13 @@
-# TCL TV Debloat guide
+# TCL TV Debloat Guide
 
-Follow **Connect → Choose → Review → Result**. Choose a use goal and review the prepared changes before applying them. Undo is available from the result. Everything runs on your computer; this documentation site doesn't connect to your TV.
+Follow the four steps: **Connect → Choose → Review → Result**. Select a goal and review the prepared changes before you apply them. Undo is available from the result screen. All operations run on your computer. This documentation site does not connect to your TV.
 
 - [Install the app and connect your TV](setup.md)
-- [Have your coding agent handle the work](agent-guide.md)
+- [Use a coding agent and the CLI](agent-guide.md)
 - [Check TV compatibility and package guidance](compatibility.md)
 - [Set up optional REA deep analysis](deep-analysis.md)
 - [Review optional TCL reporting controls and manual privacy settings](privacy.md)
-- [Apply changes, undo them, or recover an interrupted operation](recovery.md)
-- [See the product roadmap](next-steps.md)
+- [Apply changes, undo changes, or recover an interrupted operation](recovery.md)
+- [Read the product roadmap](next-steps.md)
 
-For the quickest start, follow the [README](../README.md). The browser and command line share the same saved inventories and recovery journals.
+For quick installation commands, refer to [README.md](../README.md). The browser and command line share the same saved inventories and recovery journals.
