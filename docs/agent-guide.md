@@ -68,10 +68,18 @@ These examples use the default private store. Run exports in a private working d
 
 ```sh
 tcl-tv-debloat doctor
+tcl-tv-debloat devices
 tcl-tv-debloat scan --serial YOUR_ADB_SERIAL --out inventory.json
 ```
 
-`scan` is read-only. A partial result is still useful, but missing metadata must not be presented as a complete scan. To add optional REA evidence to that saved inventory:
+`scan` is read-only. A partial result is still useful, but missing metadata must not be presented as a complete scan. If the TV's firmware has no reviewed profile yet, export a sanitized profile draft (which strips `serial` and `hardware_id` and marks all non-protected packages as `review`):
+
+```sh
+tcl-tv-debloat export-profile --inventory inventory.json --out profile-draft.json
+tcl-tv-debloat validate-catalog
+```
+
+To add optional REA evidence to that saved inventory:
 
 ```sh
 tcl-tv-debloat analyze --inventory inventory.json --out inventory-deep.json
@@ -105,10 +113,12 @@ Report the difference from the original scan and retain both files. That confirm
 
 ## Undoing changes
 
-When the owner asks to undo the recorded selection, use its source apply journal:
+List saved recovery journals with `tcl-tv-debloat history`, then use the source apply journal to restore all recorded changes or a specific subset of packages:
 
 ```sh
+tcl-tv-debloat history
 tcl-tv-debloat restore --journal journal.json
+tcl-tv-debloat restore --journal journal.json --packages com.example.app
 ```
 
 The command scans again, prints a restoration preview, and asks for confirmation. Use `--yes` when the owner has explicitly authorized that restoration and the agent is handling the terminal interaction. Firmware, version, identity, and state checks still apply.

@@ -7,7 +7,11 @@ const path = require('node:path');
 const { chromium } = require(process.env.UI_PLAYWRIGHT_MODULE_PATH || 'playwright');
 const web = path.join(__dirname, '../tcl_tv_debloat/web');
 let browser;
-before(async () => { browser = await chromium.launch({ executablePath: process.env.UI_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true }); });
+before(async () => {
+  const launchOptions = { headless: true };
+  if (process.env.UI_CHROME_PATH) launchOptions.executablePath = process.env.UI_CHROME_PATH;
+  browser = await chromium.launch(launchOptions);
+});
 after(async () => { await browser?.close(); });
 const control = (id, value, overrides = {}) => ({ control_id:id, label:id === 'tcl_bi_reporting' ? 'TCL BI statistics' : 'TCL diagnostics', purpose:'Optional reporting', reason:'Observed on this firmware', features:['Reporting'], evidence:[], eligible:true, current_value:value, read_status:'complete', diagnostic:'', namespace:'global', key:id, target_value:'0', verification:'observed', guidance_level:'exact_firmware', ...overrides });
 const packageRecord = { package:'com.example.optional', label:'Optional content app', purpose:'Entertainment', category:'optional', enabled_state:0, disable_eligible:true, features:['Content'], verification:'observed', guidance_level:'exact_firmware', evidence:[], limitations:[], granted_permissions:[], adb_requested_permissions:[], device_paths:[] };
@@ -365,4 +369,101 @@ test('automatic state verification never treats uncertain or pending changes as 
   assert.equal(report.automatic_checks[1].result,'not_completed');
   assert.equal(report.checks.streaming.result,'untested');
   assert.deepEqual(errors,[]); await page.close();
+});
+
+test('state filter, clear selection and unreviewed firmware notice work cleanly', async () => {
+  const unreviewedPkg = { ...packageRecord, package: 'com.example.unreviewed', label: 'Unreviewed App', category: 'unknown', disable_eligible: false, guidance_level: 'unknown', enabled_state: 3, version_code: 4, version_name: '1.0' };
+  const inv = snapshot([]);
+  inv.packages = [unreviewedPkg];
+  const { page, errors } = await openApp(inv);
+  assert.equal(await page.locator('#unreviewed-firmware-notice').isVisible(), true);
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 1 of 1 apps/);
+  await page.locator('#state-filter').selectOption('enabled');
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 0 of 1 apps/);
+  await page.locator('#state-filter').selectOption('disabled');
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 1 of 1 apps/);
+  assert.equal(await page.locator('#clear-selection').isDisabled(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('per-package undo on a saved apply journal requests restore_preview for only that package', async () => {
+  const pkgChange = { package: 'com.example.optional', label: 'Optional content app', before: 0, after: 3, action: 'disable', outcome: 'successful', features: ['Content'] };
+  const journal = { ...preview([pkgChange], []), status: 'complete', recovery_status: 'verified', device: { serial: 'simulated-tv', manufacturer: 'TCL', model: 'Simulated', android: '12', active_user: '0', fingerprint: 'test/build' } };
+  const fresh = snapshot([]);
+  const restorePreview = { ...preview([{ ...pkgChange, before: 3, after: 0, action: 'restore', outcome: 'pending' }], []), id: 'restore-one', mode: 'restore', source_plan_id: journal.id };
+  const flow = {
+    ['plans/' + journal.id]: journal,
+    scan: { id: 'scan-job' },
+    'jobs/scan-job': completedJob(fresh),
+    restore_preview: { id: 'rp-job' },
+    'jobs/rp-job': completedJob(restorePreview)
+  };
+  const { page, calls, errors } = await openApp(null, preview(), [journal], flow);
+  await page.locator('#history button').first().click();
+  await page.locator('#result-details > summary').click();
+  await page.locator('button[data-undo-package="com.example.optional"]').click();
+  await page.waitForFunction(() => document.getElementById('plan-title').textContent.includes('Review what to undo'));
+  const rp = calls.find(c => c.operation === 'restore_preview');
+  assert.deepEqual(rp.payload, { inventory_id: fresh.id, source_plan_id: journal.id, packages: ['com.example.optional'] });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('health bars, LAN discovery chips and scan diff panel work cleanly', async () => {
+  const health = { mem_total_mb: 2048, mem_available_mb: 800, storage_total_mb: 8192, storage_available_mb: 4096 };
+  const inv1 = { ...snapshot([]), id: 'inv-before', captured_at: '2026-10-10T10:00:00Z', health };
+  const inv2 = { ...snapshot([]), id: 'inv-after', captured_at: '2026-10-10T11:00:00Z', health };
+  const diffResult = {
+    firmware_changed: true,
+    firmware_changes: { fingerprint: { before: 'v1', after: 'v2' } },
+    state_changes: [{ package: 'com.example.optional', label: 'Optional content app', before: 0, after: 3 }],
+    privacy_changes: [{ control_id: 'tcl_bi_reporting', label: 'TCL BI reporting', before: '1', after: '0' }],
+    version_changes: [],
+    packages_added: [],
+    packages_removed: []
+  };
+  const flow = {
+    sessions: [inv2, inv1],
+    discover: { id: 'disc-job' },
+    'jobs/disc-job': completedJob({ status: 'complete', subnet: '192.168.1.0/24', port: 5555, candidates: [{ address: '192.168.1.42:5555', ip: '192.168.1.42', port: 5555, hostname: 'tcl-tv.local' }], message: 'Found 1 device(s).' }),
+    diff: { id: 'diff-job' },
+    'jobs/diff-job': completedJob(diffResult)
+  };
+  const { page, errors } = await openApp(inv1, preview(), [], flow);
+  // Check health bars rendered
+  assert.match(await page.locator('#rail-tv-health').innerText(), /800 MB free/);
+  // Check Compare Scans diff panel
+  await page.locator('#diff-panel > summary').click();
+  await page.locator('#compare-scans').click();
+  await page.waitForFunction(() => !document.getElementById('diff-output').hidden);
+  assert.match(await page.locator('#diff-output').innerText(), /Firmware \/ device changes/);
+  assert.match(await page.locator('#diff-output').innerText(), /Optional content app/);
+  // Check LAN discovery chip click-to-fill
+  await page.locator('#new-scan').click();
+  if (!await page.locator('#connect-details').evaluate(node => node.open)) await page.locator('#connect-details > summary').click();
+  await page.locator('#discover-tvs').click();
+  await page.locator('.discover-chip').first().click();
+  assert.equal(await page.locator('#address').inputValue(), '192.168.1.42:5555');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('permission radar pills filter installed apps and theme toggle persists', async () => {
+  const micPkg = { ...packageRecord, package: 'com.example.mic', label: 'Mic App', granted_permissions: ['android.permission.RECORD_AUDIO'], enabled_state: 0 };
+  const plainPkg = { ...packageRecord, package: 'com.example.plain', label: 'Plain App', granted_permissions: [], enabled_state: 0 };
+  const inv = snapshot([]);
+  inv.packages = [micPkg, plainPkg];
+  const { page, errors } = await openApp(inv);
+  assert.equal(await page.locator('#permission-radar-card').isVisible(), true);
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 2 of 2 apps/);
+  await page.locator('button[data-perm-group="microphone_camera"]').click();
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 1 of 2 apps/);
+  await page.locator('button[data-perm-group="microphone_camera"]').click();
+  assert.match(await page.locator('#filtered-count').innerText(), /Showing 2 of 2 apps/);
+  await page.locator('#theme-toggle').click();
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  assert.ok(['dark', 'light'].includes(theme));
+  assert.deepEqual(errors, []);
+  await page.close();
 });

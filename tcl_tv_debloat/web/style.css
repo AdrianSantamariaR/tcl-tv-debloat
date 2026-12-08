@@ -17,7 +17,7 @@
   --topbar: 56px;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #111214; --surface: #1a1c1f; --surface-2: #202226; --hover: #25282c;
     --border: #2d3035; --border-strong: #3d4148;
@@ -30,6 +30,19 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
     --shadow-lg: 0 16px 40px rgba(0, 0, 0, .5);
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111214; --surface: #1a1c1f; --surface-2: #202226; --hover: #25282c;
+  --border: #2d3035; --border-strong: #3d4148;
+  --text: #e8eaed; --muted: #a0a6af; --faint: #737a84;
+  --primary: #5b94f5; --primary-hover: #79a8f7; --primary-soft: #18243a; --on-primary: #0b1220;
+  --success: #43b56d; --success-soft: #15281c;
+  --warning: #e3a53c; --warning-soft: #2a2213; --warning-border: #5a4521;
+  --danger: #f0736c; --danger-soft: #321b1a; --danger-border: #6b2e2a;
+  --mark: #e8eaed; --on-mark: #111214;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, .5);
 }
 
 * { box-sizing: border-box; }
@@ -416,3 +429,22 @@ progress::-moz-progress-bar { background: var(--primary); }
 
 /* Keep the connection action clear without a repeated scan explanation. */
 #wizard .card-foot { justify-content: flex-end; }
+
+/* TV health bars, LAN discovery chips, and scan diff */
+.device-health { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.health-row { display: grid; gap: 4px; font-size: 11.5px; color: var(--muted); }
+.health-row-head { display: flex; justify-content: space-between; gap: 6px; }
+.health-bar { height: 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.health-bar > span { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
+.discover-results { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.discover-chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font-size: 12px; cursor: pointer; }
+.discover-chip:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.diff-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; margin: 10px 0; }
+.diff-output { margin-top: 12px; display: grid; gap: 10px; }
+.diff-group { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.diff-group h4 { margin: 0 0 6px; font-size: 13px; }
+.diff-group ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.radar-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px 16px; }
+.radar-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font-size: 12px; cursor: pointer; }
+.radar-pill:hover { border-color: var(--primary); color: var(--primary); }
+.radar-pill[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 600; }
