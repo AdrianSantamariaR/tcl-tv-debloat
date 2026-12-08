@@ -19,7 +19,7 @@ Basic TV supports HDMI, live TV, and limited preinstalled apps. Switching from f
 - Evaluate additional privacy controls only when initial state, effect, recovery, and persistence are verified.
 - Publish packaged releases to PyPI for one-command installation (`pipx install tcl-tv-debloat`).
 
-Microphone, Wi-Fi, and Bluetooth steps remain manual. Automatic sensor/radio blocking, root access, firmware flashing, and replacement operating systems are outside project scope.
+Microphone, Wi-Fi, and Bluetooth steps remain manual. The **HDMI & live TV** goal does not disconnect networking. Automatic sensor/radio blocking, root access, firmware flashing, and replacement operating systems are outside project scope.
 
 ## Contributing
 
