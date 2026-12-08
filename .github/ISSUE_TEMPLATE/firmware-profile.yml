@@ -1,0 +1,46 @@
+name: Firmware profile submission
+description: Submit a sanitized firmware profile draft for a TCL Google TV model or OTA build.
+title: "[Profile] "
+labels: ["firmware-profile"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for contributing a firmware profile!
+        Please use `tcl-tv-debloat export-profile` (or the **Download profile draft** button in the browser UI) so your TV's `serial` and `hardware_id` are automatically stripped.
+  - type: input
+    id: model
+    attributes:
+      label: TV retail model & region
+      placeholder: e.g. TCL 55C645 (EU)
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android / Google TV version
+      placeholder: e.g. Android 12 / Google TV
+    validations:
+      required: true
+  - type: textarea
+    id: draft
+    attributes:
+      label: Sanitized profile draft JSON (or link to attached file)
+      description: Paste the output of `tcl-tv-debloat export-profile` or attach the `.json` file below. Do NOT include raw inventories, serials, or APKs.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: tested
+    attributes:
+      label: Functional checks performed (optional)
+      description: If you tested disabling and restoring any packages, list which packages and what TV functions (HDMI, sound, remote, streaming, restart) were verified.
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Privacy & validation checklist
+      options:
+        - label: I confirmed the JSON contains no `serial`, `hardware_id`, or personal account data.
+          required: true
+        - label: I validated the file with `tcl-tv-debloat validate-catalog` (or exported it with `export-profile`).
+          required: true

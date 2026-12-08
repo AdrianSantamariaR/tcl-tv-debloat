@@ -6,8 +6,29 @@ name = "tcl-tv-debloat"
 version = "0.1.0"
 description = "Review TCL Google TV apps and reduce supported reporting locally, with automatic recovery points to undo changes."
 readme = "README.md"
+license = {text = "MIT"}
 requires-python = ">=3.11"
 dependencies = []
+keywords = ["tcl", "google-tv", "android-tv", "adb", "debloat", "privacy"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Systems Administration",
+    "Topic :: Utilities",
+]
+[project.urls]
+Homepage = "https://github.com/AdrianSantamariaR/tcl-tv-debloat"
+Repository = "https://github.com/AdrianSantamariaR/tcl-tv-debloat"
+Issues = "https://github.com/AdrianSantamariaR/tcl-tv-debloat/issues"
+
 [project.optional-dependencies]
 dev = ["ruff>=0.8"]
 
@@ -17,7 +38,7 @@ tcl-tv-debloat = "tcl_tv_debloat.cli:main"
 include = ["tcl_tv_debloat*"]
 [tool.setuptools.package-data]
 tcl_tv_debloat = [
-    "web/index.html", "web/app.js", "web/validation.js", "web/style.css",
+    "web/index.html", "web/app.js", "web/validation.js", "web/i18n.js", "web/style.css",
     "web/favicon.svg", "web/guide-debugging.svg", "web/guide-connect.png",
     "web/guide-review.png", "web/guide-restore.png",
     "data/catalog.json", "data/profiles/*.json",
