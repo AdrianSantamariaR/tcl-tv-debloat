@@ -2,7 +2,7 @@
 
 Select **Reduce TCL reporting** to review only reporting controls. Under **Advanced**, the shortcut **Reduce TCL tracking now** runs a fresh scan and applies supported TCL BI and diagnostic flags. It saves verified recovery and verifies each value. It makes zero package changes. You can also select individual controls alongside package choices through the standard preview and apply flow. These controls do not prove that all tracking, logs, cookies, or queued reports stopped.
 
-Automatic reporting changes are available only for the reviewed TCL Android 12 firmware and exact versions of the owner TCL applications. You can scan other TVs, but these switches stay disabled until their firmware is reviewed. Core TTVS stays enabled because it provides device services, updates, and casting.
+Automatic reporting changes are available only for the reviewed TCL Android 12 firmware profiles and exact versions of the owner TCL applications. You can scan other TVs, but these switches stay disabled until their firmware is reviewed. Core TTVS stays enabled because it provides device services, updates, and casting.
 
 | Control | Device-wide setting | Reviewed behavior |
 | --- | --- | --- |

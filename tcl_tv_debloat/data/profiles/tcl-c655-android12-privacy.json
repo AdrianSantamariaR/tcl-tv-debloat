@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "name": "TCL 55C655 Android 12 privacy controls",
+  "manufacturer": "TCL",
+  "product": "G10_4K_GB",
+  "fingerprint": "TCL/G10_4K_GB/G10:12/STT2.230203.001/AS07:user/release-keys",
+  "verification": "observed",
+  "privacy_controls": [
+    "tcl_bi_reporting",
+    "tcl_diagnostics"
+  ],
+  "rules": {
+    "com.tcl.ttvs": {
+      "version_code": 106512,
+      "version_name": "10.65.12_0c7383a_261112_overseaTV",
+      "category": "protected",
+      "verification": "observed",
+      "reason": "Core service retained. The privacy controls were examined on this device; no package disabling is enabled.",
+      "features": [
+        "TCL core services"
+      ],
+      "provenance": "On-device metadata and static bytecode review; settings applied and restored. Network behavior and persistence across reboot not verified."
+    },
+    "com.tcl.useragreement": {
+      "version_code": 10927,
+      "version_name": "1.09.27_7c74d6d_240624",
+      "category": "protected",
+      "verification": "observed",
+      "reason": "Core service retained. The privacy controls were examined on this device; no package disabling is enabled.",
+      "features": [
+        "TCL privacy and consent"
+      ],
+      "provenance": "On-device metadata and static bytecode review; settings applied and restored. Network behavior and persistence across reboot not verified."
+    }
+  },
+  "reporting_paths": [
+    {
+      "id": "other_reporting",
+      "label": "Other TCL reporting paths",
+      "owner": "com.tcl.ttvs",
+      "summary": "Other reporting paths and queued data were not tested.",
+      "feature_impact": "No additional control confirmed.",
+      "evidence_level": "static_code"
+    }
+  ]
+}
