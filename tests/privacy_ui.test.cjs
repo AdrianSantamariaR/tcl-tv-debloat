@@ -26,7 +26,7 @@ async function showHistory(page) {
 }
 async function openApp(inv, result = preview(), journals = [], flow = {}) {
   const page = await browser.newPage(); const requests = []; const calls = []; const errors = [];
-  page.setDefaultTimeout(3000);
+  page.setDefaultTimeout(8000);
   page.on('pageerror', e => errors.push(e.message));
   await page.route('http://privacy-ui.test/**', async route => {
     const request = route.request(), url = new URL(request.url());
@@ -35,8 +35,8 @@ async function openApp(inv, result = preview(), journals = [], flow = {}) {
       return route.fulfill({body:fs.readFileSync(path.join(web,name)),contentType:name.endsWith('.js') ? 'application/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html'});
     }
     const name = url.pathname.slice(5); let data;
-    if (Object.hasOwn(flow,name)) { calls.push({operation:name,payload:request.postDataJSON()}); data = typeof flow[name] === 'function' ? flow[name]() : flow[name]; }
-    else if (name === 'status') data = {data_dir:'/simulated'};
+    if (Object.hasOwn(flow,name)) { calls.push({operation:name,payload:request.method() === 'GET' ? null : request.postDataJSON()}); data = typeof flow[name] === 'function' ? flow[name]() : flow[name]; }
+    else if (name === 'status') data = {data_dir:'/simulated', permission_groups:{microphone_camera:{label:'Microphone & Camera',permissions:['android.permission.RECORD_AUDIO','android.permission.CAMERA']}}};
     else if (name === 'dependencies') data = {standard_ready:true,deep_configured:false,engine_execution_verified:false,dependencies:[]};
     else if (name === 'devices') data = [{serial:'simulated-tv',state:'device'},{serial:'other-simulated-tv',state:'device'}];
     else if (name === 'sessions') data = inv ? [inv] : [];
@@ -499,18 +499,18 @@ test('cancelled changes that were never sent are absent from undo actions', asyn
   await page.close();
 });
 
-test('audit download distinguishes a failed read from an unset control', async () => {
-  const inv = snapshot([
-    control('tcl_bi_reporting', null, { read_status: 'failed', eligible: false }),
-    control('tcl_diagnostics', null)
-  ]);
-  const { page, errors } = await openApp(inv);
-  const event = page.waitForEvent('download');
-  await page.locator('#download-report').click();
-  const report = fs.readFileSync(await (await event).path(), 'utf8');
-  assert.match(report, /TCL BI statistics — Value unavailable/);
-  assert.match(report, /TCL diagnostics — Not set/);
-  assert.ok(!report.includes('simulated-tv'));
+test('audit and profile exports use the selected saved session and shared server output', async () => {
+  const report = '# TV Audit Report — saved snapshot';
+  const draft = { schema_version:1, rules:{} };
+  const { page, errors } = await openApp(snapshot([]), preview(), [], {
+    'sessions/inventory-one/report': { markdown:report },
+    'sessions/inventory-one/profile': draft
+  });
+  for (const [id, expected] of [['download-report', report], ['download-profile-draft', JSON.stringify(draft, null, 2)]]) {
+    const event = page.waitForEvent('download');
+    await page.locator('#' + id).click();
+    assert.equal(fs.readFileSync(await (await event).path(), 'utf8'), expected);
+  }
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -8,13 +8,7 @@ let quickActionRunning = false, suggestionsActive = false;
 let flowStage = 'connect', goalChosen = false, resultJournal = null, pendingConnectionSerial = null;
 let privateDataDir = '', stopRequested = false, activePermissionGroup = null;
 let supportedPrivacyControls = new Set(['tcl_bi_reporting', 'tcl_diagnostics']);
-const permissionGroups = {
-  microphone_camera: { label: 'Microphone & Camera', perms: new Set(['android.permission.RECORD_AUDIO','android.permission.CAMERA']) },
-  location: { label: 'Location', perms: new Set(['android.permission.ACCESS_FINE_LOCATION','android.permission.ACCESS_COARSE_LOCATION','android.permission.ACCESS_BACKGROUND_LOCATION']) },
-  usage_logs: { label: 'Usage & Diagnostics', perms: new Set(['android.permission.PACKAGE_USAGE_STATS','android.permission.READ_LOGS','android.permission.DUMP','android.permission.GET_TASKS']) },
-  identity_accounts: { label: 'Accounts & Identity', perms: new Set(['android.permission.GET_ACCOUNTS','android.permission.READ_PHONE_STATE','android.permission.READ_CONTACTS']) },
-  background_overlay: { label: 'Boot & Overlay', perms: new Set(['android.permission.RECEIVE_BOOT_COMPLETED','android.permission.SYSTEM_ALERT_WINDOW']) }
-};
+const permissionGroups = Object.create(null);
 const featurePackages = {casting:/mediashell|miracast|airplay|magiconnect|tclhome|atresplayer/i,voice:/katniss|smartalexa|android.tts/i,accessibility:/hearaid|talkback|android.tts/i,streaming:/netflix|disney|youtube|spotify|amazonvideo|atresplayer|movistar|rtve|wbd.stream|android.videos|tcl.channelplus/i};
 const optionalExtras = new Set(['com.tcl.repairguide','com.tcl.ocean.instructions','com.google.android.feedback','com.tcl.logkit','com.android.dreams.basic','com.google.android.apps.tv.dreamx','com.android.wallpaper.livepicker','com.android.printspooler','com.google.android.syncadapters.calendar','com.google.android.play.games','tv.samba.ssm.ui']);
 function retainedFeatures(p) {
@@ -511,35 +505,11 @@ document.querySelectorAll('#feature-preferences input').forEach(input => input.a
 document.querySelectorAll('input[name=analysis]').forEach(radio => radio.addEventListener('change',updateScanButton));
 bind('search','input',renderPackages); bind('category','change',renderPackages); bind('state-filter','change',renderPackages);
 bind('clear-selection','click',() => { clearSelection(); $('guided-privacy').checked = false; renderPackages(); renderPrivacy(); renderGuidedSummary(); setBusy(busy); });
-function buildSanitizedProfileDraft(inv) {
-  const d = inv.device || {};
-  const rules = {};
-  for (const p of [...(inv.packages || [])].sort((a, b) => a.package.localeCompare(b.package))) {
-    if (typeof p.version_code !== 'number' || !p.version_name) continue;
-    rules[p.package] = {
-      version_code: p.version_code,
-      version_name: p.version_name,
-      category: p.category === 'protected' ? 'protected' : 'review',
-      reason: p.reason || p.purpose || 'Observed on device; review before enabling changes.',
-      features: [...(p.features || [])],
-      verification: 'observed',
-      provenance: 'Sanitized draft exported from local inventory; requires review before marking optional.'
-    };
-  }
-  return {
-    schema_version: 1,
-    name: [d.manufacturer || 'TV', d.model || d.product || 'model', 'Android', d.android || 'unknown', 'draft'].join(' '),
-    manufacturer: d.manufacturer || '',
-    product: d.product || '',
-    fingerprint: d.fingerprint || '',
-    verification: 'observed',
-    rules
-  };
-}
-function downloadProfileDraft() {
+async function downloadProfileDraft() {
   if (!inventory) throw new Error('Scan a TV before exporting a profile draft.');
-  const draft = buildSanitizedProfileDraft(inventory);
-  const slug = (inventory.device.product || inventory.device.model || 'tv').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tv';
+  const { id, device } = inventory;
+  const draft = await api('sessions/' + id + '/profile');
+  const slug = (device.product || device.model || 'tv').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tv';
   download('profile-draft-' + slug + '.json', JSON.stringify(draft, null, 2));
 }
 bind('download-profile-draft','click',downloadProfileDraft);
@@ -627,47 +597,10 @@ bind('download-recovery-zip','click',async () => {
   const anchor = el('a'); anchor.href = url; anchor.download = 'tv-recovery-' + resultJournal.id + '.zip'; anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-function buildAuditReportMarkdown(inv) {
-  const d = inv.device || {}, pkgs = inv.packages || [];
-  const enabled = pkgs.filter(p => [0,1].includes(p.enabled_state)).length;
-  const disabled = pkgs.filter(p => [2,3,4].includes(p.enabled_state)).length;
-  const lines = [
-    '# TV Audit Report — ' + [d.manufacturer, d.model || d.product].filter(Boolean).join(' '),
-    '',
-    '- **Android:** ' + (d.android || 'Unknown'),
-    '- **Firmware:** `' + (d.fingerprint || 'unknown') + '`',
-    '- **Captured at:** ' + (inv.captured_at || 'unknown'),
-    '- **Identifiers:** redacted (sanitized report)',
-    '- **Packages:** ' + pkgs.length + ' total (' + enabled + ' enabled, ' + disabled + ' disabled)',
-    ''
-  ];
-  if (inv.health) {
-    lines.push('## Device Health', '');
-    if (inv.health.mem_total_mb) lines.push('- **RAM:** ' + inv.health.mem_available_mb + ' MB free / ' + inv.health.mem_total_mb + ' MB');
-    if (inv.health.storage_total_mb) lines.push('- **Storage:** ' + (inv.health.storage_available_mb / 1024).toFixed(1) + ' GB free / ' + (inv.health.storage_total_mb / 1024).toFixed(1) + ' GB');
-    lines.push('');
-  }
-  if (inv.privacy_controls?.length) {
-    lines.push('## TCL Reporting Controls', '');
-    for (const control of inv.privacy_controls) {
-      const state = control.read_status === 'complete' ? settingState(control.current_value) : 'Value unavailable';
-      lines.push('- ' + control.label + ' — ' + state);
-    }
-    lines.push('');
-  }
-  lines.push('## Permission & Privacy Radar (Enabled Apps)', '');
-  for (const [id, meta] of Object.entries(permissionGroups)) {
-    const matched = pkgs.filter(p => packageMatchesPermGroup(p, id));
-    if (!matched.length) continue;
-    lines.push('### ' + meta.label + ' (' + matched.length + ')', '');
-    for (const p of matched.slice(0, 20)) lines.push('- **' + p.label + '** (`' + p.package + '`) [' + p.category + ']');
-    lines.push('');
-  }
-  return lines.join('\n');
-}
-bind('download-report','click',() => {
+bind('download-report','click',async () => {
   if (!inventory) throw new Error('Scan a TV before exporting an audit report.');
-  download('tv-audit-report.md', buildAuditReportMarkdown(inventory));
+  const report = await api('sessions/' + inventory.id + '/report');
+  download('tv-audit-report.md', report.markdown);
 });
 function applyTheme(mode) {
   if (mode === 'dark' || mode === 'light') {
@@ -695,6 +628,9 @@ bind('download-restore','click',async () => { if (!canUndo(plan)) throw new Erro
   try {
     const status = await api('status');
     privateDataDir = status.data_dir;
+    for (const [id, group] of Object.entries(status.permission_groups || {})) {
+      permissionGroups[id] = {label:group.label, perms:new Set(group.permissions)};
+    }
     if (Array.isArray(status.privacy_control_ids) && status.privacy_control_ids.length) {
       supportedPrivacyControls = new Set(status.privacy_control_ids);
     }

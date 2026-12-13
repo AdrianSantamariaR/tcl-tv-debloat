@@ -107,6 +107,22 @@ class ServerTests(unittest.TestCase):
         self.operation('restore', {'plan_id': undo})
         self.assertEqual(json.loads(self.state.read_text())['packages']['com.example.optional']['enabled'], 0)
 
+    def test_exports_match_cli_and_preserve_missing_setting_semantics(self):
+        from tcl_tv_debloat.inventory import export_profile_draft
+        from tcl_tv_debloat.report import generate_markdown_report
+
+        change_state(self.state, fail_settings_read=True)
+        inv = self.app.run('scan', {'serial': 'fixture-tv', 'deep': False})
+        prefix = '/api/sessions/' + inv['id']
+        status, report = self.request(prefix + '/report')
+        self.assertEqual(status, 200)
+        self.assertEqual(report['markdown'], generate_markdown_report(inv))
+        self.assertIn('Unavailable (read failed)', report['markdown'])
+        self.assertNotIn('fixture-tv', report['markdown'])
+        self.assertEqual(self.request(prefix + '/profile'), (200, export_profile_draft(inv)))
+        self.assertEqual(self.request(prefix + '/report', headers={'X-Session-Token': ''})[0], 403)
+        self.assertIn('microphone_camera', self.request('/api/status')[1]['permission_groups'])
+
     def test_busy_and_invalid_json(self):
         change_state(self.state, delay=0.1)
         ident = self.app.start('scan', {'serial': 'fixture-tv', 'deep': False})
