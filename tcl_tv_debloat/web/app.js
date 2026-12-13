@@ -600,6 +600,7 @@ function renderDiff(diff) {
     addGroup('Firmware / device changes', Object.entries(diff.firmware_changes).map(([k, v]) => k + ': ' + (v.before ?? 'none') + ' → ' + (v.after ?? 'none')));
   }
   addGroup('App state changes', (diff.state_changes || []).map(c => c.label + ' (' + c.package + '): ' + (stateNames[c.before] || c.before) + ' → ' + (stateNames[c.after] || c.after)));
+  addGroup('TCL controls unavailable for comparison', diff.privacy_unavailable || []);
   addGroup('TCL reporting flag changes', (diff.privacy_changes || []).map(c => c.label + ': ' + settingState(c.before) + ' → ' + settingState(c.after)));
   addGroup('App version updates', (diff.version_changes || []).map(c => c.label + ' (' + c.package + '): ' + c.before.version_name + ' → ' + c.after.version_name));
   addGroup('New apps installed', (diff.packages_added || []).map(c => c.label + ' (' + c.package + ')'));
@@ -642,6 +643,14 @@ function buildAuditReportMarkdown(inv) {
     lines.push('## Device Health', '');
     if (inv.health.mem_total_mb) lines.push('- **RAM:** ' + inv.health.mem_available_mb + ' MB free / ' + inv.health.mem_total_mb + ' MB');
     if (inv.health.storage_total_mb) lines.push('- **Storage:** ' + (inv.health.storage_available_mb / 1024).toFixed(1) + ' GB free / ' + (inv.health.storage_total_mb / 1024).toFixed(1) + ' GB');
+    lines.push('');
+  }
+  if (inv.privacy_controls?.length) {
+    lines.push('## TCL Reporting Controls', '');
+    for (const control of inv.privacy_controls) {
+      const state = control.read_status === 'complete' ? settingState(control.current_value) : 'Value unavailable';
+      lines.push('- ' + control.label + ' — ' + state);
+    }
     lines.push('');
   }
   lines.push('## Permission & Privacy Radar (Enabled Apps)', '');

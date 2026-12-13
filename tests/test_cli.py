@@ -87,8 +87,8 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(main(['apply', '--plan', str(root / 'missing.json'), '--yes']), 1)
 
     def test_cli_validate_catalog_and_devices(self):
-        with patch('sys.stdout', new_callable=io.StringIO) as out:
-            self.assertEqual(main(['validate-catalog']), 0)
+        with tempfile.TemporaryDirectory() as directory, patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(main(['--data-dir', directory, 'validate-catalog']), 0)
             payload = json.loads(out.getvalue())
             self.assertTrue(payload['valid'])
             self.assertEqual(payload['errors'], [])
@@ -160,3 +160,29 @@ class CliTests(unittest.TestCase):
             packages = json.loads(state_path.read_text(encoding='utf-8'))['packages']
             self.assertEqual(packages['com.example.optional']['enabled'], 0)
             self.assertEqual(packages['com.example.second']['enabled'], 3)
+
+    def test_validate_catalog_reports_bad_local_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profiles = Path(tmp) / 'profiles'
+            profiles.mkdir()
+            (profiles / 'broken.json').write_text('{', encoding='utf-8')
+            (profiles / 'bad-rule.json').write_text(
+                json.dumps(
+                    {
+                        'schema_version': 1,
+                        'name': 'bad',
+                        'product': 'tv',
+                        'manufacturer': 'TCL',
+                        'fingerprint': 'test',
+                        'privacy_controls': [None, {}],
+                        'rules': {'a.b': {'category': []}},
+                    }
+                ),
+                encoding='utf-8',
+            )
+            with patch('sys.stdout', new_callable=io.StringIO) as out:
+                self.assertEqual(main(['--data-dir', tmp, 'validate-catalog']), 1)
+            result = json.loads(out.getvalue())
+            self.assertFalse(result['valid'])
+            for name in ('broken.json', 'bad-rule.json'):
+                self.assertTrue(any(error.startswith(name) for error in result['errors']))

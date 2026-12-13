@@ -144,7 +144,9 @@ def generate_markdown_report(inv: dict, *, before: dict | None = None, include_i
         for c in controls:
             val = c.get('current_value')
             state = (
-                'Off (0)'
+                'Unavailable (read failed)'
+                if c.get('read_status', 'complete') != 'complete' or 'current_value' not in c
+                else 'Off (0)'
                 if val == '0'
                 else 'On (1)'
                 if val == '1'
@@ -198,7 +200,9 @@ def generate_markdown_report(inv: dict, *, before: dict | None = None, include_i
                         lines.append(f'  - `{pkg}`: `{item["before"]}` -> `{item["after"]}`')
                     else:
                         lines.append(f'  - `{pkg}`')
-        if not diff['firmware_changed'] and all(v == 0 for v in diff['summary'].values()):
+        if diff['privacy_unavailable']:
+            lines.append('- **Unavailable for comparison:** ' + ', '.join(diff['privacy_unavailable']))
+        elif not diff['firmware_changed'] and all(v == 0 for v in diff['summary'].values()):
             lines.append('_No differences detected between the two scans._')
         lines.append('')
 

@@ -498,3 +498,19 @@ test('cancelled changes that were never sent are absent from undo actions', asyn
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('audit download distinguishes a failed read from an unset control', async () => {
+  const inv = snapshot([
+    control('tcl_bi_reporting', null, { read_status: 'failed', eligible: false }),
+    control('tcl_diagnostics', null)
+  ]);
+  const { page, errors } = await openApp(inv);
+  const event = page.waitForEvent('download');
+  await page.locator('#download-report').click();
+  const report = fs.readFileSync(await (await event).path(), 'utf8');
+  assert.match(report, /TCL BI statistics — Value unavailable/);
+  assert.match(report, /TCL diagnostics — Not set/);
+  assert.ok(!report.includes('simulated-tv'));
+  assert.deepEqual(errors, []);
+  await page.close();
+});

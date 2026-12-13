@@ -1,5 +1,6 @@
 import unittest
 
+from tcl_tv_debloat.inventory import diff_inventories
 from tcl_tv_debloat.report import audit_permissions, generate_markdown_report
 
 
@@ -76,3 +77,20 @@ class ReportAndAuditTests(unittest.TestCase):
 
         md_with_ids = generate_markdown_report(inv, include_identifiers=True)
         self.assertIn('PRIVATE-HW-ID', md_with_ids)
+
+    def test_unavailable_is_neither_a_removed_flag_nor_a_default_value(self):
+        before = self._sample_inventory()
+        after = self._sample_inventory()
+        after['privacy_controls'][0].update(read_status='failed', current_value=None, eligible=False)
+        md = generate_markdown_report(after, before=before)
+        self.assertIn('Unavailable (read failed)', md)
+        self.assertNotIn('Not set (default)', md)
+        self.assertNotIn('No differences detected', md)
+        diff = diff_inventories(before, after)
+        self.assertEqual(diff['privacy_changes'], [])
+        self.assertEqual(diff['privacy_unavailable'], ['tcl_bi_reporting'])
+        after['privacy_controls'][0]['read_status'] = 'complete'
+        self.assertEqual(len(diff_inventories(before, after)['privacy_changes']), 1)
+        after.update(status='cancelled', packages=[])
+        with self.assertRaisesRegex(ValueError, 'cancelled'):
+            diff_inventories(before, after)
