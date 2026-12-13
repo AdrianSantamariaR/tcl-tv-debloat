@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 TOKEN = re.compile(r'^[A-Za-z0-9_./:@=+\[\]-]+$')
+APK_PATH = re.compile(r'/[A-Za-z0-9_./~@=+-]+\.apk')
 PACKAGE = re.compile(r'^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$')
 
 
@@ -110,6 +111,6 @@ class Adb:
         return self._run(['-s', self._target(serial), 'shell', *args])
 
     def pull(self, serial: str, remote: str, local: Path) -> None:
-        if not isinstance(remote, str) or not remote.startswith('/') or not TOKEN.fullmatch(remote):
+        if not isinstance(remote, str) or not APK_PATH.fullmatch(remote) or '..' in remote.split('/'):
             raise ValueError('Invalid APK path.')
         self._run(['-s', self._target(serial), 'pull', remote, str(local)])

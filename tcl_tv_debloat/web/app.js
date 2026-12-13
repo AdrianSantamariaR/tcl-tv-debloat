@@ -15,7 +15,7 @@ const permissionGroups = {
   identity_accounts: { label: 'Accounts & Identity', perms: new Set(['android.permission.GET_ACCOUNTS','android.permission.READ_PHONE_STATE','android.permission.READ_CONTACTS']) },
   background_overlay: { label: 'Boot & Overlay', perms: new Set(['android.permission.RECEIVE_BOOT_COMPLETED','android.permission.SYSTEM_ALERT_WINDOW']) }
 };
-const featurePackages = {casting:/mediashell|miracast|airplay|magiconnect|tclhome/i,voice:/katniss|smartalexa|android.tts/i,accessibility:/hearaid|talkback|android.tts/i,streaming:/netflix|disney|youtube|spotify|amazonvideo|atresplayer|movistar|rtve|wbd.stream|android.videos|tcl.channelplus/i};
+const featurePackages = {casting:/mediashell|miracast|airplay|magiconnect|tclhome|atresplayer/i,voice:/katniss|smartalexa|android.tts/i,accessibility:/hearaid|talkback|android.tts/i,streaming:/netflix|disney|youtube|spotify|amazonvideo|atresplayer|movistar|rtve|wbd.stream|android.videos|tcl.channelplus/i};
 const optionalExtras = new Set(['com.tcl.repairguide','com.tcl.ocean.instructions','com.google.android.feedback','com.tcl.logkit','com.android.dreams.basic','com.google.android.apps.tv.dreamx','com.android.wallpaper.livepicker','com.android.printspooler','com.google.android.syncadapters.calendar','com.google.android.play.games','tv.samba.ssm.ui']);
 function retainedFeatures(p) {
   return [...document.querySelectorAll('#feature-preferences input:checked')].map(input => input.value).filter(feature => featurePackages[feature].test(p.package));
@@ -332,6 +332,8 @@ function renderPackages() {
     shown++;
     const row = el('article', undefined, 'package'), description = el('div');
     description.className = 'pkg-main'; description.append(el('h3', p.label), el('code', p.package), el('p', p.purpose), el('small',p.features.length ? 'Affects: ' + p.features.join(', ') : 'Feature impact unknown'));
+    if (p.version_mismatch) description.append(el('small', 'This app version has not been reviewed for this firmware.'));
+    if (p.guidance_level === 'exact_firmware' && p.reason && p.reason !== p.purpose) description.append(el('small', p.reason));
     const impact = el('p','Unavailable while disabled.','impact-note');
     impact.hidden = selection[p.package] !== 'disable'; description.append(impact);
     const status = el('div', undefined, 'pkg-status'); status.append(el('span', categoryNames[p.category], 'badge ' + p.category), el('span', (inventory.coverage.stale ? 'Before changes: ' : '') + (stateNames[p.enabled_state] || 'State unavailable'), 'state-text'));
@@ -348,7 +350,7 @@ function renderPackages() {
     details.addEventListener('toggle', () => {
       if (!details.open || pre.textContent) return;
       const data = {version_code:p.version_code, version_name:p.version_name, uid:p.uid, shared_uid:p.shared_uid, granted_permissions:p.granted_permissions, adb_requested_permissions:p.adb_requested_permissions, device_paths:p.device_paths, guidance_level:p.guidance_level, verification:p.verification, limitations:p.limitations, evidence:p.evidence};
-      for (const key of ['apk_sha256','declared_permissions','components','manifest','analysis']) if (key in p) data[key] = p[key];
+      for (const key of ['provenance','reference_base_apk_sha256','apk_sha256','declared_permissions','components','manifest','analysis']) if (key in p) data[key] = p[key];
       pre.textContent = JSON.stringify(data,null,2);
     });
     row.append(details); $('packages').append(row);

@@ -101,6 +101,11 @@ def validate_catalog(catalog: dict) -> list[str]:
                 continue
             if not isinstance(rule.get('category'), str) or rule['category'] not in VALID_CATEGORIES:
                 errors.append(f'{label}: invalid category {rule.get("category")!r} for {pkg}.')
+            if 'base_apk_sha256' in rule and (
+                not isinstance(rule['base_apk_sha256'], str)
+                or not re.fullmatch(r'[0-9a-f]{64}', rule['base_apk_sha256'])
+            ):
+                errors.append(f'{label}: invalid base_apk_sha256 for {pkg}.')
             if type(rule.get('version_code')) is not int:
                 errors.append(f'{label}: version_code must be int for {pkg}.')
             if not isinstance(rule.get('version_name'), str) or not rule['version_name'].strip():
@@ -232,10 +237,15 @@ def match_guidance(package, device, catalog):
         if not all(device.get(k) and device[k] == profile.get(k) for k in ('manufacturer', 'product', 'fingerprint')):
             continue
         rule = profile.get('rules', {}).get(package['package'])
-        if not rule or any(
-            package.get(k) != rule.get(k) or package.get(k) is None for k in ('version_code', 'version_name')
-        ):
+        if not rule:
             continue
+        if result['guidance_level'] != 'exact_firmware' and all(
+            package.get(k) is not None for k in ('version_code', 'version_name')
+        ):
+            result['version_mismatch'] = True
+        if any(package.get(k) != rule.get(k) or package.get(k) is None for k in ('version_code', 'version_name')):
+            continue
+        result.pop('version_mismatch', None)
         if result['category'] != 'protected':
             result['category'] = rule['category']
         result.update(
@@ -244,6 +254,9 @@ def match_guidance(package, device, catalog):
             features=rule.get('features', result['features']),
         )
         result['reason'] = rule.get('reason', '')
+        result['provenance'] = rule.get('provenance', '')
+        if 'base_apk_sha256' in rule:
+            result['reference_base_apk_sha256'] = rule['base_apk_sha256']
         result['reviewed_selectors'] = rule.get('reviewed_selectors', [])
         result['disable_eligible'] = (
             result['category'] == 'optional'

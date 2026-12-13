@@ -19,6 +19,20 @@ This profile is based on static observation. It does not guarantee correct TV be
 
 TTVS provides core device services and reporting code. It stays protected. Disabling Samba UI does not prove that reporting in other packages stopped. The [Reduce tracking controls](privacy.md) automate only two reviewed TCL reporting flags on exact matching firmware and owner versions. Google and HbbTV controls stay manual. [TCL's general guide](https://support.tcl.com/en_US/us-googletv-setup-configuration/tcl-google-tv-settings-and-user-manual-guide) is not a complete tracking map.
 
+## December 2026 P6K app versions
+
+The [additional P6K rules](../tcl_tv_debloat/data/profiles/tcl-p6k-android12-202612.json) retain the original firmware match and add 14 exact version pairs. Older rules still apply to their original versions. For each new version the review covered package metadata, components, permissions and the installed APK files. The base APK hash is a reference for comparison. Standard scans match version code and name and do not authenticate APK files.
+
+On one AS12 TV, each of the eight optional apps was disabled for user 0 and restored individually. The test checked the change from default state 0 to disabled state 3 and back to 0. It also checked that the Android TV launcher could resolve the app before the test and after recovery, and could not resolve it while disabled. All eight passed a second check after the last restoration.
+
+| Decision | Apps | Limits |
+| --- | --- | --- |
+| Optional | Atresplayer, Disney+, Max, Netflix, Prime Video, Spotify, YouTube, YouTube Music | The test covered state and launcher resolution. It did not cover playback, sign-in, remote shortcuts or full TV functionality. |
+| Protected | Google speech services, TalkBack, Google TV ambient mode, Google TV films | These versions integrate with speech, accessibility, home controls or TV input services. |
+| Needs review | MagiConnect, Google Play Games | Remote control, casting and game integration still need tests. |
+
+The six blocked versions were inspected without changing their state. The additional rules grant no privacy controls.
+
 ## Computers
 
 Python 3.11 or later is required. CI runs tests on Linux and Windows. Check the workflow results for current test status.
