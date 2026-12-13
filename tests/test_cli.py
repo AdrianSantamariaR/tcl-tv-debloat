@@ -87,8 +87,8 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(main(['apply', '--plan', str(root / 'missing.json'), '--yes']), 1)
 
     def test_cli_validate_catalog_and_devices(self):
-        with patch('sys.stdout', new_callable=io.StringIO) as out:
-            self.assertEqual(main(['validate-catalog']), 0)
+        with tempfile.TemporaryDirectory() as directory, patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(main(['--data-dir', directory, 'validate-catalog']), 0)
             payload = json.loads(out.getvalue())
             self.assertTrue(payload['valid'])
             self.assertEqual(payload['errors'], [])
@@ -121,6 +121,16 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(main(['history']), 0)
                 hist = json.loads(out.getvalue())
                 self.assertEqual([j['id'] for j in hist['journals']], [plan['id']])
+                self.assertFalse(hist['journals'][0]['legacy_recovery'])
+            app.store.save('plans', {**plan, 'status': 'complete'})
+            with (
+                patch('tcl_tv_debloat.cli.make_app', return_value=app),
+                patch('sys.stdout', new_callable=io.StringIO) as out,
+            ):
+                self.assertEqual(main(['history']), 0)
+                legacy = json.loads(out.getvalue())['journals'][0]
+                self.assertTrue(legacy['legacy_recovery'])
+                self.assertFalse(legacy['recovery_verified'])
             self.assertEqual(main(['export-profile', '--inventory', str(inv_file), '--out', str(draft_file)]), 0)
             draft = json.loads(draft_file.read_text(encoding='utf-8'))
             self.assertNotIn('hardware_id', draft)
@@ -160,3 +170,29 @@ class CliTests(unittest.TestCase):
             packages = json.loads(state_path.read_text(encoding='utf-8'))['packages']
             self.assertEqual(packages['com.example.optional']['enabled'], 0)
             self.assertEqual(packages['com.example.second']['enabled'], 3)
+
+    def test_validate_catalog_reports_bad_local_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profiles = Path(tmp) / 'profiles'
+            profiles.mkdir()
+            (profiles / 'broken.json').write_text('{', encoding='utf-8')
+            (profiles / 'bad-rule.json').write_text(
+                json.dumps(
+                    {
+                        'schema_version': 1,
+                        'name': 'bad',
+                        'product': 'tv',
+                        'manufacturer': 'TCL',
+                        'fingerprint': 'test',
+                        'privacy_controls': [None, {}],
+                        'rules': {'a.b': {'category': []}},
+                    }
+                ),
+                encoding='utf-8',
+            )
+            with patch('sys.stdout', new_callable=io.StringIO) as out:
+                self.assertEqual(main(['--data-dir', tmp, 'validate-catalog']), 1)
+            result = json.loads(out.getvalue())
+            self.assertFalse(result['valid'])
+            for name in ('broken.json', 'bad-rule.json'):
+                self.assertTrue(any(error.startswith(name) for error in result['errors']))

@@ -71,7 +71,9 @@ else:
             + str(p['version_code'])
             + ' minSdk=23\n  versionName='
             + p['version_name']
-            + '\n  User 0: installed=true hidden=false'
+            + '\n  User 0: installed='
+            + ('true' if p.get('installed', True) else 'false')
+            + ' hidden=false'
             + enabled
             + '\n  runtime permissions:\n    android.permission.INTERNET: granted=true'
         )

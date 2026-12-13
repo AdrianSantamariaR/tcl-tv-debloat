@@ -55,3 +55,11 @@ class AdbTests(unittest.TestCase):
         # Unknown or unauthorized devices still trigger a fresh check and fail.
         with self.assertRaises(ValueError):
             self.adb.shell('locked-tv', ['getprop', 'ro.product.model'])
+
+    def test_pull_accepts_android_randomized_install_paths_only_for_apks(self):
+        dest = Path(self.tmp.name) / 'base.apk'
+        self.adb.pull('fixture-tv', '/data/app/~~abc-1==/com.example.a-xyz==/base.apk', dest)
+        self.assertEqual(dest.read_bytes(), b'fixture-apk')
+        for bad in ['~/base.apk', '/data/../base.apk', '/data/app/x;echo.apk', '/data/app/not-an-apk']:
+            with self.assertRaises(ValueError):
+                self.adb.pull('fixture-tv', bad, dest)

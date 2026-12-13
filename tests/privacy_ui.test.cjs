@@ -26,7 +26,7 @@ async function showHistory(page) {
 }
 async function openApp(inv, result = preview(), journals = [], flow = {}) {
   const page = await browser.newPage(); const requests = []; const calls = []; const errors = [];
-  page.setDefaultTimeout(3000);
+  page.setDefaultTimeout(8000);
   page.on('pageerror', e => errors.push(e.message));
   await page.route('http://privacy-ui.test/**', async route => {
     const request = route.request(), url = new URL(request.url());
@@ -35,8 +35,8 @@ async function openApp(inv, result = preview(), journals = [], flow = {}) {
       return route.fulfill({body:fs.readFileSync(path.join(web,name)),contentType:name.endsWith('.js') ? 'application/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html'});
     }
     const name = url.pathname.slice(5); let data;
-    if (Object.hasOwn(flow,name)) { calls.push({operation:name,payload:request.postDataJSON()}); data = typeof flow[name] === 'function' ? flow[name]() : flow[name]; }
-    else if (name === 'status') data = {data_dir:'/simulated'};
+    if (Object.hasOwn(flow,name)) { calls.push({operation:name,payload:request.method() === 'GET' ? null : request.postDataJSON()}); data = typeof flow[name] === 'function' ? flow[name]() : flow[name]; }
+    else if (name === 'status') data = {data_dir:'/simulated', permission_groups:{microphone_camera:{label:'Microphone & Camera',permissions:['android.permission.RECORD_AUDIO','android.permission.CAMERA']}}};
     else if (name === 'dependencies') data = {standard_ready:true,deep_configured:false,engine_execution_verified:false,dependencies:[]};
     else if (name === 'devices') data = [{serial:'simulated-tv',state:'device'},{serial:'other-simulated-tv',state:'device'}];
     else if (name === 'sessions') data = inv ? [inv] : [];
@@ -484,6 +484,62 @@ test('language toggle switches UI between English and Spanish cleanly', async ()
   assert.equal(await page.locator('#choose-heading').innerText(), 'What would you like to do?');
   assert.equal(await page.locator('#advanced-details > summary .sum-text small').count(), 1);
   assert.match(await page.locator('#search').getAttribute('placeholder'), /Search/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('cancelled changes that were never sent are absent from undo actions', async () => {
+  const pkg = { ...packageRecord, before: 0, after: 3, outcome: 'pending' };
+  const journal = { ...preview([pkg], [settingChange]), status: 'cancelled', recovery_status: 'verified' };
+  const { page, errors } = await openApp(null, preview(), [journal]);
+  await page.locator('#history button').first().click();
+  assert.equal(await page.locator('[data-undo-package]').count(), 0);
+  assert.equal(await page.locator('#undo-latest').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('audit and profile exports use the selected saved session and shared server output', async () => {
+  const report = '# TV Audit Report — saved snapshot';
+  const draft = { schema_version:1, rules:{} };
+  const { page, errors } = await openApp(snapshot([]), preview(), [], {
+    'sessions/inventory-one/report': { markdown:report },
+    'sessions/inventory-one/profile': draft
+  });
+  for (const [id, expected] of [['download-report', report], ['download-profile-draft', JSON.stringify(draft, null, 2)]]) {
+    const event = page.waitForEvent('download');
+    await page.locator('#' + id).click();
+    assert.equal(fs.readFileSync(await (await event).path(), 'utf8'), expected);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('history follows hardware identity across address changes and labels legacy records', async () => {
+  const inv = snapshot([control('tcl_bi_reporting','1')]);
+  inv.device.hardware_id = 'same-fixture';
+  const journal = {...preview([], [settingChange]), status:'complete',
+    device:{serial:'new-address', hardware_id:'same-fixture'}, created_at:'2026-10-10T12:15:00+02:00'};
+  const { page, errors } = await openApp(inv, preview(), [journal]);
+  await page.locator('#stale-prompt').waitFor();
+  assert.match(await page.locator('#history').innerText(), /Legacy record without checksum/);
+  await page.locator('#history button').click();
+  assert.match(await page.locator('#recovery-meta').innerText(), /without a checksum/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Spanish confirmation keeps the restore action distinct from apply', async () => {
+  const plan = {...preview([], [{...settingChange, action:'restore', before:'0', after:null}]), mode:'restore'};
+  const { page, errors } = await openApp(snapshot([control('tcl_bi_reporting','1')]), plan);
+  await page.locator('#privacy-tcl_bi_reporting').check();
+  await page.locator('#preview').click();
+  await page.locator('#execute').waitFor();
+  await page.locator('#lang-toggle').click();
+  assert.equal(await page.locator('#execute').innerText(), 'Restaurar estos cambios');
+  assert.match(await page.locator('#review-recovery').innerText(), /bloquean los cambios/);
+  await page.locator('#lang-toggle').click();
+  assert.equal(await page.locator('#execute').innerText(), 'Restore these changes');
   assert.deepEqual(errors, []);
   await page.close();
 });

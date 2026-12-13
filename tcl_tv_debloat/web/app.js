@@ -8,14 +8,8 @@ let quickActionRunning = false, suggestionsActive = false;
 let flowStage = 'connect', goalChosen = false, resultJournal = null, pendingConnectionSerial = null;
 let privateDataDir = '', stopRequested = false, activePermissionGroup = null;
 let supportedPrivacyControls = new Set(['tcl_bi_reporting', 'tcl_diagnostics']);
-const permissionGroups = {
-  microphone_camera: { label: 'Microphone & Camera', perms: new Set(['android.permission.RECORD_AUDIO','android.permission.CAMERA']) },
-  location: { label: 'Location', perms: new Set(['android.permission.ACCESS_FINE_LOCATION','android.permission.ACCESS_COARSE_LOCATION','android.permission.ACCESS_BACKGROUND_LOCATION']) },
-  usage_logs: { label: 'Usage & Diagnostics', perms: new Set(['android.permission.PACKAGE_USAGE_STATS','android.permission.READ_LOGS','android.permission.DUMP','android.permission.GET_TASKS']) },
-  identity_accounts: { label: 'Accounts & Identity', perms: new Set(['android.permission.GET_ACCOUNTS','android.permission.READ_PHONE_STATE','android.permission.READ_CONTACTS']) },
-  background_overlay: { label: 'Boot & Overlay', perms: new Set(['android.permission.RECEIVE_BOOT_COMPLETED','android.permission.SYSTEM_ALERT_WINDOW']) }
-};
-const featurePackages = {casting:/mediashell|miracast|airplay|magiconnect|tclhome/i,voice:/katniss|smartalexa|android.tts/i,accessibility:/hearaid|talkback|android.tts/i,streaming:/netflix|disney|youtube|spotify|amazonvideo|atresplayer|movistar|rtve|wbd.stream|android.videos|tcl.channelplus/i};
+const permissionGroups = Object.create(null);
+const featurePackages = {casting:/mediashell|miracast|airplay|magiconnect|tclhome|atresplayer/i,voice:/katniss|smartalexa|android.tts/i,accessibility:/hearaid|talkback|android.tts/i,streaming:/netflix|disney|youtube|spotify|amazonvideo|atresplayer|movistar|rtve|wbd.stream|android.videos|tcl.channelplus/i};
 const optionalExtras = new Set(['com.tcl.repairguide','com.tcl.ocean.instructions','com.google.android.feedback','com.tcl.logkit','com.android.dreams.basic','com.google.android.apps.tv.dreamx','com.android.wallpaper.livepicker','com.android.printspooler','com.google.android.syncadapters.calendar','com.google.android.play.games','tv.samba.ssm.ui']);
 function retainedFeatures(p) {
   return [...document.querySelectorAll('#feature-preferences input:checked')].map(input => input.value).filter(feature => featurePackages[feature].test(p.package));
@@ -104,7 +98,16 @@ function changeCount(value) { return (value.changes?.length || 0) + (value.setti
 function settingState(value) { return value === null ? 'Not set (defaults may allow reporting)' : value === '0' ? 'Off (0)' : value === '1' ? 'On (1)' : 'Value unavailable'; }
 function privacyEligible(control) { return control.eligible && control.read_status === 'complete' && [null,'1'].includes(control.current_value) && !inventory?.coverage.stale; }
 function hasRecoveryRecord(value) { return !!value && ['running','complete','failed','cancelled'].includes(value.status) && (value.recovery_status === undefined || value.recovery_status === 'verified'); }
-function canUndo(value) { return hasRecoveryRecord(value) && value.mode === 'apply'; }
+function legacyRecovery(value) {
+  return hasRecoveryRecord(value) && value.recovery_status === undefined && value.recovery_digest === undefined;
+}
+function wasAttempted(value, change) {
+  return !['cancelled','failed'].includes(value.status) || change.outcome !== 'pending';
+}
+function canUndo(value) {
+  return hasRecoveryRecord(value) && value.mode === 'apply' &&
+    [...(value.changes || []), ...(value.setting_changes || [])].some(c => wasAttempted(value, c));
+}
 function clearSelection() { selection = {}; privacySelection.clear(); suggestionsActive = false; plan = null; $('preview-panel').hidden = true; functionalChecks.hide(); $('suggest-apps-status').textContent = 'Select a goal to prepare reviewed changes.'; resetBasicGuidance(); }
 async function api(path, payload) {
   const response = await fetch('/api/' + path, {method:payload === undefined ? 'GET':'POST', headers:{'X-Session-Token':token, 'Content-Type':'application/json'}, ...(payload === undefined ? {} : {body:JSON.stringify(payload)})});
@@ -326,6 +329,8 @@ function renderPackages() {
     shown++;
     const row = el('article', undefined, 'package'), description = el('div');
     description.className = 'pkg-main'; description.append(el('h3', p.label), el('code', p.package), el('p', p.purpose), el('small',p.features.length ? 'Affects: ' + p.features.join(', ') : 'Feature impact unknown'));
+    if (p.version_mismatch) description.append(el('small', 'This app version has not been reviewed for this firmware.'));
+    if (p.guidance_level === 'exact_firmware' && p.reason && p.reason !== p.purpose) description.append(el('small', p.reason));
     const impact = el('p','Unavailable while disabled.','impact-note');
     impact.hidden = selection[p.package] !== 'disable'; description.append(impact);
     const status = el('div', undefined, 'pkg-status'); status.append(el('span', categoryNames[p.category], 'badge ' + p.category), el('span', (inventory.coverage.stale ? 'Before changes: ' : '') + (stateNames[p.enabled_state] || 'State unavailable'), 'state-text'));
@@ -342,7 +347,7 @@ function renderPackages() {
     details.addEventListener('toggle', () => {
       if (!details.open || pre.textContent) return;
       const data = {version_code:p.version_code, version_name:p.version_name, uid:p.uid, shared_uid:p.shared_uid, granted_permissions:p.granted_permissions, adb_requested_permissions:p.adb_requested_permissions, device_paths:p.device_paths, guidance_level:p.guidance_level, verification:p.verification, limitations:p.limitations, evidence:p.evidence};
-      for (const key of ['apk_sha256','declared_permissions','components','manifest','analysis']) if (key in p) data[key] = p[key];
+      for (const key of ['provenance','reference_base_apk_sha256','apk_sha256','declared_permissions','components','manifest','analysis']) if (key in p) data[key] = p[key];
       pre.textContent = JSON.stringify(data,null,2);
     });
     row.append(details); $('packages').append(row);
@@ -351,7 +356,12 @@ function renderPackages() {
   updateSelection();
 }
 function invalidateSnapshot(journal) {
-  if (!inventory || journal.device.serial !== inventory.device.serial || !changeCount(journal) || journal.status === 'preview') return;
+  if (!inventory || !changeCount(journal) || journal.status === 'preview') return;
+  const previous = inventory.device, current = journal.device;
+  const sameTV = previous.hardware_id && current.hardware_id
+    ? previous.hardware_id === current.hardware_id
+    : previous.serial === current.serial;
+  if (!sameTV) return;
   inventory.coverage.stale = true; selection = {}; privacySelection.clear();
   if (plan?.status === 'preview') { plan = null; showStage('choose',false); }
   for (const p of inventory.packages) { p.disable_eligible = false; }
@@ -364,6 +374,24 @@ function updateSelection() {
   $('preview').disabled = busy || quickActionRunning || !inventory || !!inventory.coverage.stale || !selectedCount();
   $('clear-selection').disabled = busy || quickActionRunning || !selectedCount();
 }
+function localizePlan() {
+  if (!plan) return;
+  const es = document.documentElement.lang === 'es', restoring = plan.mode === 'restore';
+  const review = restoring ? ['Review what to undo','Revisa qué quieres deshacer'] : ['Review your changes','Revisa los cambios'];
+  const action = restoring ? ['Restore these changes','Restaurar estos cambios'] : ['Apply changes','Aplicar cambios'];
+  $('plan-title').textContent = review[Number(es)];
+  $('execute').textContent = action[Number(es)];
+  if (plan.status === 'preview') return;
+  const attention = $('result-panel').dataset.state === 'attention';
+  const heading = attention ? ['Some changes need attention','Hay cambios que debes revisar'] :
+    restoring ? ['Changes restored','Cambios restaurados'] : ['Changes saved','Cambios guardados'];
+  $('result-heading').textContent = heading[Number(es)];
+  $('recovery-title').textContent = restoring ? (es ? 'Registro de restauración guardado' : 'Restoration record saved') :
+    (es ? 'Punto de recuperación guardado' : 'Recovery point saved');
+  $('download-recovery-label').textContent = restoring ? (es ? 'Descargar JSON de restauración' : 'Download restoration JSON') :
+    (es ? 'Descargar JSON de recuperación' : 'Download recovery JSON');
+}
+window.addEventListener('tv-language', localizePlan);
 function showPlan(value) {
   plan = value;
   const reviewing = value.status === 'preview', restoring = value.mode === 'restore';
@@ -372,7 +400,6 @@ function showPlan(value) {
   for (const id of ['review-tv','result-tv']) $(id).textContent = 'TV: ' + (targetTV ? targetTV + ' · ' : '') + value.device.serial;
   $(reviewing ? 'review-change-list':'result-change-list').append($('changes'));
   $(reviewing ? 'review-details':'result-journal-tools').append($('journal-tools'));
-  $('plan-title').textContent = restoring ? 'Review what to undo':'Review your changes';
   $('review-summary').textContent = restoring ? 'Return to the recorded states. Conflicting later changes block restoration.' : (value.changes?.length || 0) + ' apps · ' + (value.setting_changes?.length || 0) + ' reporting settings';
   $('plan-meta').textContent = value.status + ' · ' + changeCount(value) + ' changes · Android user 0 · Reporting settings: device-wide · ' + value.identity_assurance + ' · Plan ' + value.id + (value.source_plan_id ? ' · Source ' + value.source_plan_id : '');
   $('changes').replaceChildren();
@@ -388,7 +415,7 @@ function showPlan(value) {
       const description = reviewing ? (restoring ? 'Restore original state: ' + (stateNames[c.after] || 'recorded') + '.' : 'This app is unavailable while disabled. Its data stays on the TV.') : c.outcome === 'successful' ? (restoring ? 'Original state restored and checked.':'Disabled and checked.') : 'Result: ' + c.outcome;
       row.append(el('p',description,'impact-note'));
       if (reviewing && !restoring && c.reason) row.append(el('p',c.reason));
-      if (!reviewing && canUndo(value)) {
+      if (!reviewing && canUndo(value) && wasAttempted(value, c)) {
         const undoOne = el('button', 'Undo this app', 'ghost sm');
         undoOne.dataset.undoPackage = c.package;
         undoOne.addEventListener('click', async () => { try { await prepareUndo(value.id, [c.package]); } catch (problem) { error(problem); } });
@@ -401,42 +428,40 @@ function showPlan(value) {
     const evidence = el('details'); evidence.append(el('summary','Technical details'),el('pre',JSON.stringify(c,null,2))); row.append(evidence); $('changes').append(row);
   }
   if (!changes.length) $('changes').append(el('p','No effective changes: the selected apps and reporting settings already have the requested states.'));
-  $('execute').textContent = restoring ? 'Restore these changes':'Apply changes';
   functionalChecks.show(value,inventory);
   if (!reviewing) {
     resultJournal = value;
     const verified = changes.filter(c => c.outcome === 'successful').length;
     const unresolved = changes.filter(c => !['successful','unchanged'].includes(c.outcome)).length;
     $('result-panel').dataset.state = unresolved || value.status !== 'complete' ? 'attention' : restoring ? 'restored' : 'ok';
-    $('result-heading').textContent = unresolved || value.status !== 'complete' ? 'Some changes need attention' : restoring ? 'Changes restored':'Changes saved';
     $('result-summary').textContent = verified + ' changes verified' + (unresolved || value.status !== 'complete' ? ' · ' + value.status + '. See change details.' : '.');
     $('undo-latest').hidden = !canUndo(value) || !changes.length;
     $('undo-help').hidden = !canUndo(value) || !changes.length;
     $('result-recovery').hidden = !hasRecoveryRecord(value) || !changes.length;
     if (value.status === 'recovery_failed') $('result-summary').textContent = 'No TV changes were sent. Recovery could not be saved and checked. Rescan before preparing a new plan.';
     if (value.status === 'recovery_invalid') $('result-summary').textContent = 'This recovery record is damaged or cannot be checked. Restore using an undamaged original recovery JSON.';
-    $('recovery-title').textContent = restoring ? 'Restoration record saved' : 'Recovery point saved';
     $('recovery-scope').textContent = restoring ? 'Restoration log only. To undo the original changes, use their recovery point in History.' : 'App states and reporting settings only. Accounts, app data and factory resets are not backed up.';
     $('recovery-command').hidden = restoring;
-    $('download-recovery-label').textContent = restoring ? 'Download restoration JSON' : 'Download recovery JSON';
     const savedAt = value.recovery_saved_at || value.started_at || value.created_at;
-    $('recovery-meta').textContent = 'Saved ' + new Date(savedAt).toLocaleString();
+    $('recovery-meta').textContent = 'Saved ' + new Date(savedAt).toLocaleString() +
+      (legacyRecovery(value) ? ' · Legacy record without a checksum. Check the original states before restoring.' : '');
     $('recovery-path').textContent = privateDataDir ? privateDataDir + '/plans/' + value.id + '.json' : 'Journal ' + value.id;
     $('download-recovery').disabled = busy || !changes.length;
     $('download-recovery-zip').hidden = restoring || !canUndo(value);
     $('download-recovery-zip').disabled = busy || !canUndo(value) || !changes.length;
   }
+  localizePlan();
   showStage(reviewing ? 'review':'result'); setBusy(busy);
 }
 async function historyList() {
   const journals = await api('plans'); const old = $('source-journal').value; $('source-journal').replaceChildren(el('option','Choose a saved apply journal')); $('source-journal').firstChild.value = ''; $('history').replaceChildren();
   for (const j of journals) {
     if (canUndo(j)) { const option = el('option',(j.device.model || j.device.serial) + ' · ' + new Date(j.created_at).toLocaleString() + ' · ' + changeCount(j) + ' changes'); option.value = j.id; $('source-journal').append(option); }
-    const row = el('div',undefined,'history-row'), button = el('button','View'); row.dataset.mode = j.mode; row.dataset.status = j.status; row.append(el('span',(j.device.model || 'TV') + ' · ' + j.device.serial + ' · ' + (j.status === 'preview' ? 'Preview' : !hasRecoveryRecord(j) ? 'Recovery unavailable' : j.mode === 'restore' ? 'Restoration' : 'Recovery point') + ' · ' + j.status + ' · ' + changeCount(j) + ' changes · ' + new Date(j.recovery_saved_at || j.created_at).toLocaleString()),button); button.addEventListener('click',() => { $('history-details').open = false; showPlan(j); }); $('history').append(row);
+    const row = el('div',undefined,'history-row'), button = el('button','View'); row.dataset.mode = j.mode; row.dataset.status = j.status; row.append(el('span',(j.device.model || 'TV') + ' · ' + j.device.serial + ' · ' + (j.status === 'preview' ? 'Preview' : !hasRecoveryRecord(j) ? 'Recovery unavailable' : legacyRecovery(j) ? 'Legacy record without checksum' : j.mode === 'restore' ? 'Restoration' : 'Recovery point') + ' · ' + j.status + ' · ' + changeCount(j) + ' changes · ' + new Date(j.recovery_saved_at || j.created_at).toLocaleString()),button); button.addEventListener('click',() => { $('history-details').open = false; showPlan(j); }); $('history').append(row);
   }
   if (journals.some(j => j.id === old)) $('source-journal').value = old;
   if (!journals.length) $('history').append(el('p','No saved changes yet.'));
-  if (inventory) for (const journal of journals) if ((journal.finished_at || journal.started_at || journal.created_at) > inventory.captured_at) invalidateSnapshot(journal);
+  if (inventory) for (const journal of journals) if (Date.parse(journal.finished_at || journal.started_at || journal.created_at) > Date.parse(inventory.captured_at)) invalidateSnapshot(journal);
   try { populateDiffSelectors(await api('sessions')); } catch { /* ignore if sessions unavailable */ }
 }
 function download(name, content) { const url = URL.createObjectURL(new Blob([content], {type:'text/plain'})); const anchor = el('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url),1000); }
@@ -503,35 +528,11 @@ document.querySelectorAll('#feature-preferences input').forEach(input => input.a
 document.querySelectorAll('input[name=analysis]').forEach(radio => radio.addEventListener('change',updateScanButton));
 bind('search','input',renderPackages); bind('category','change',renderPackages); bind('state-filter','change',renderPackages);
 bind('clear-selection','click',() => { clearSelection(); $('guided-privacy').checked = false; renderPackages(); renderPrivacy(); renderGuidedSummary(); setBusy(busy); });
-function buildSanitizedProfileDraft(inv) {
-  const d = inv.device || {};
-  const rules = {};
-  for (const p of [...(inv.packages || [])].sort((a, b) => a.package.localeCompare(b.package))) {
-    if (typeof p.version_code !== 'number' || !p.version_name) continue;
-    rules[p.package] = {
-      version_code: p.version_code,
-      version_name: p.version_name,
-      category: p.category === 'protected' ? 'protected' : 'review',
-      reason: p.reason || p.purpose || 'Observed on device; review before enabling changes.',
-      features: [...(p.features || [])],
-      verification: 'observed',
-      provenance: 'Sanitized draft exported from local inventory; requires review before marking optional.'
-    };
-  }
-  return {
-    schema_version: 1,
-    name: [d.manufacturer || 'TV', d.model || d.product || 'model', 'Android', d.android || 'unknown', 'draft'].join(' '),
-    manufacturer: d.manufacturer || '',
-    product: d.product || '',
-    fingerprint: d.fingerprint || '',
-    verification: 'observed',
-    rules
-  };
-}
-function downloadProfileDraft() {
+async function downloadProfileDraft() {
   if (!inventory) throw new Error('Scan a TV before exporting a profile draft.');
-  const draft = buildSanitizedProfileDraft(inventory);
-  const slug = (inventory.device.product || inventory.device.model || 'tv').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tv';
+  const { id, device } = inventory;
+  const draft = await api('sessions/' + id + '/profile');
+  const slug = (device.product || device.model || 'tv').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tv';
   download('profile-draft-' + slug + '.json', JSON.stringify(draft, null, 2));
 }
 bind('download-profile-draft','click',downloadProfileDraft);
@@ -594,6 +595,7 @@ function renderDiff(diff) {
     addGroup('Firmware / device changes', Object.entries(diff.firmware_changes).map(([k, v]) => k + ': ' + (v.before ?? 'none') + ' → ' + (v.after ?? 'none')));
   }
   addGroup('App state changes', (diff.state_changes || []).map(c => c.label + ' (' + c.package + '): ' + (stateNames[c.before] || c.before) + ' → ' + (stateNames[c.after] || c.after)));
+  addGroup('TCL controls unavailable for comparison', diff.privacy_unavailable || []);
   addGroup('TCL reporting flag changes', (diff.privacy_changes || []).map(c => c.label + ': ' + settingState(c.before) + ' → ' + settingState(c.after)));
   addGroup('App version updates', (diff.version_changes || []).map(c => c.label + ' (' + c.package + '): ' + c.before.version_name + ' → ' + c.after.version_name));
   addGroup('New apps installed', (diff.packages_added || []).map(c => c.label + ' (' + c.package + ')'));
@@ -618,39 +620,10 @@ bind('download-recovery-zip','click',async () => {
   const anchor = el('a'); anchor.href = url; anchor.download = 'tv-recovery-' + resultJournal.id + '.zip'; anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-function buildAuditReportMarkdown(inv) {
-  const d = inv.device || {}, pkgs = inv.packages || [];
-  const enabled = pkgs.filter(p => [0,1].includes(p.enabled_state)).length;
-  const disabled = pkgs.filter(p => [2,3,4].includes(p.enabled_state)).length;
-  const lines = [
-    '# TV Audit Report — ' + [d.manufacturer, d.model || d.product].filter(Boolean).join(' '),
-    '',
-    '- **Android:** ' + (d.android || 'Unknown'),
-    '- **Firmware:** `' + (d.fingerprint || 'unknown') + '`',
-    '- **Captured at:** ' + (inv.captured_at || 'unknown'),
-    '- **Identifiers:** redacted (sanitized report)',
-    '- **Packages:** ' + pkgs.length + ' total (' + enabled + ' enabled, ' + disabled + ' disabled)',
-    ''
-  ];
-  if (inv.health) {
-    lines.push('## Device Health', '');
-    if (inv.health.mem_total_mb) lines.push('- **RAM:** ' + inv.health.mem_available_mb + ' MB free / ' + inv.health.mem_total_mb + ' MB');
-    if (inv.health.storage_total_mb) lines.push('- **Storage:** ' + (inv.health.storage_available_mb / 1024).toFixed(1) + ' GB free / ' + (inv.health.storage_total_mb / 1024).toFixed(1) + ' GB');
-    lines.push('');
-  }
-  lines.push('## Permission & Privacy Radar (Enabled Apps)', '');
-  for (const [id, meta] of Object.entries(permissionGroups)) {
-    const matched = pkgs.filter(p => packageMatchesPermGroup(p, id));
-    if (!matched.length) continue;
-    lines.push('### ' + meta.label + ' (' + matched.length + ')', '');
-    for (const p of matched.slice(0, 20)) lines.push('- **' + p.label + '** (`' + p.package + '`) [' + p.category + ']');
-    lines.push('');
-  }
-  return lines.join('\n');
-}
-bind('download-report','click',() => {
+bind('download-report','click',async () => {
   if (!inventory) throw new Error('Scan a TV before exporting an audit report.');
-  download('tv-audit-report.md', buildAuditReportMarkdown(inventory));
+  const report = await api('sessions/' + inventory.id + '/report');
+  download('tv-audit-report.md', report.markdown);
 });
 function applyTheme(mode) {
   if (mode === 'dark' || mode === 'light') {
@@ -678,6 +651,9 @@ bind('download-restore','click',async () => { if (!canUndo(plan)) throw new Erro
   try {
     const status = await api('status');
     privateDataDir = status.data_dir;
+    for (const [id, group] of Object.entries(status.permission_groups || {})) {
+      permissionGroups[id] = {label:group.label, perms:new Set(group.permissions)};
+    }
     if (Array.isArray(status.privacy_control_ids) && status.privacy_control_ids.length) {
       supportedPrivacyControls = new Set(status.privacy_control_ids);
     }

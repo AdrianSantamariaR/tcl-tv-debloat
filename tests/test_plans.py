@@ -70,7 +70,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.mutations(), [])
 
     def test_all_preflight_identity_state_version_and_user_before_writes(self):
-        for mode in ['fingerprint', 'hardware_id', 'user', 'state', 'version']:
+        for mode in ['fingerprint', 'hardware_id', 'user', 'state', 'version', 'uninstalled']:
             p = self.save_plan()
             original = self.state.read_text()
             d = json.loads(original)
@@ -82,6 +82,8 @@ class PlanTests(unittest.TestCase):
                 d['user'] = 10
             elif mode == 'state':
                 d['packages']['com.example.optional']['enabled'] = 1
+            elif mode == 'uninstalled':
+                d['packages']['com.example.optional']['installed'] = False
             else:
                 d['packages']['com.example.optional']['version_code'] = 8
             self.state.write_text(json.dumps(d))
@@ -113,10 +115,38 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(j['status'], 'cancelled')
         self.assertEqual(self.mutations(), [])
         d = json.loads(self.state.read_text())
+        d['packages']['com.example.optional']['enabled'] = 3
+        self.state.write_text(json.dumps(d))
+        inv = scan(self.adb, 'fixture-tv', self.catalog)
+        self.assertEqual(build_restore_plan(inv, j)['changes'], [])
+        # Unlike a completed cancellation, a process interruption can leave an in-flight write.
+        interrupted = {**j, 'status': 'running'}
+        self.assertEqual(len(build_restore_plan(inv, interrupted)['changes']), 1)
         d['packages']['com.example.optional']['enabled'] = 2
         self.state.write_text(json.dumps(d))
         with self.assertRaises(ValueError):
-            build_restore_plan(scan(self.adb, 'fixture-tv', self.catalog), j)
+            build_restore_plan(scan(self.adb, 'fixture-tv', self.catalog), interrupted)
+
+    def test_version_change_after_preflight_stops_apply_and_restore(self):
+        def update(event):
+            if event['stage'] == 'changes':
+                d = json.loads(self.state.read_text())
+                d['packages']['com.example.optional']['version_code'] += 1
+                self.state.write_text(json.dumps(d))
+
+        original = self.state.read_text()
+        result = execute_plan(self.adb, self.store, self.catalog, self.save_plan(), on_progress=update)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['changes'][0]['outcome'], 'pending')
+        self.assertEqual(self.mutations(), [])
+        self.state.write_text(original)
+        applied = execute_plan(self.adb, self.store, self.catalog, self.save_plan())
+        undo = build_restore_plan(scan(self.adb, 'fixture-tv', self.catalog), applied)
+        self.store.save('plans', undo)
+        result = execute_plan(self.adb, self.store, self.catalog, undo, on_progress=update)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(len(self.mutations()), 1)
+        self.assertEqual(self.state_of(), 3)
 
     def test_cancel_after_first_change_leaves_second_pending(self):
         self.adb, self.state = fake_adb(

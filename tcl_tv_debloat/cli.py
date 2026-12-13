@@ -100,8 +100,9 @@ def main(argv=None):
         command = args.command or 'serve'
         if command == 'validate-catalog':
             data_profiles = Path(args.data_dir or '~/.tcl-tv-debloat').expanduser() / 'profiles'
-            catalog = load_catalog(data_profiles if data_profiles.is_dir() else None)
-            errors = validate_catalog(catalog)
+            errors = []
+            catalog = load_catalog(data_profiles, profile_errors=errors)
+            errors.extend(validate_catalog(catalog))
             result = {
                 'valid': not errors,
                 'packages': len(catalog.get('packages', {})),
@@ -168,7 +169,8 @@ def main(argv=None):
                         'id': p['id'],
                         'mode': p.get('mode'),
                         'status': p.get('status'),
-                        'recovery_verified': verified_recovery(p),
+                        'recovery_verified': verified_recovery(p) and 'recovery_digest' in p,
+                        'legacy_recovery': verified_recovery(p) and 'recovery_digest' not in p,
                         'created_at': p.get('created_at'),
                         'device_model': p.get('device', {}).get('model'),
                         'device_serial': p.get('device', {}).get('serial'),

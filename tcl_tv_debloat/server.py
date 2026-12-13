@@ -10,8 +10,10 @@ from urllib.parse import urlsplit
 
 from . import __version__
 from .app import PAYLOADS
+from .inventory import export_profile_draft
 from .privacy import CONTROLS
 from .rea import check_prerequisites
+from .report import PERMISSION_GROUPS, generate_markdown_report
 from .store import identifier
 
 MAX_BODY = 1024 * 1024
@@ -96,6 +98,10 @@ class Handler(BaseHTTPRequestHandler):
                     'scope': 'Android user 0',
                     'version': __version__,
                     'privacy_control_ids': list(CONTROLS),
+                    'permission_groups': {
+                        key: {'label': group['label'], 'permissions': sorted(group['permissions'])}
+                        for key, group in PERMISSION_GROUPS.items()
+                    },
                 }
             elif path == '/api/dependencies':
                 value = check_prerequisites(app.adb, app.rea)
@@ -105,6 +111,13 @@ class Handler(BaseHTTPRequestHandler):
                 value = app.store.list(path.split('/')[-1])
             elif path.startswith(('/api/sessions/', '/api/plans/', '/api/jobs/')):
                 parts = path.split('/')
+                if len(parts) == 5 and parts[2] == 'sessions' and parts[4] in ('report', 'profile'):
+                    inv = app.store.load('sessions', identifier(parts[3]))
+                    if parts[4] == 'report':
+                        self.respond(200, {'markdown': generate_markdown_report(inv)})
+                    else:
+                        self.respond(200, export_profile_draft(inv))
+                    return
                 if len(parts) == 5 and parts[2] == 'plans' and parts[4] == 'bundle.zip':
                     from .plans import export_recovery_zip
 

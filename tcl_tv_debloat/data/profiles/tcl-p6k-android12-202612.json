@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "name": "TCL P6K Android 12 app updates (2026-12)",
+  "manufacturer": "TCL",
+  "product": "G10_4K_GB_NF_32BIT",
+  "fingerprint": "TCL/G10_4K_GB_NF_32BIT/G10:12/STT2.230203.001/AS12:user/release-keys",
+  "verification": "observed",
+  "rules": {
+    "com.google.android.tts": {
+      "version_code": 210701394,
+      "version_name": "googletts.google-speech-apk_20261109.02_p0-tv.1017739697",
+      "category": "protected",
+      "reason": "GoogleTtsService, GoogleTTSRecognitionService and VoiceInputMethodService support spoken output, speech recognition and voice input. Keep these services available.",
+      "features": [
+        "Spoken accessibility",
+        "Voice input",
+        "Speech recognition"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. No package changes tested for this version.",
+      "base_apk_sha256": "3e3f14c0ca2e60a37422cf56cb65688d730d621e0f85fb156f87fc3f1e869bef"
+    },
+    "com.google.android.marvin.talkback": {
+      "version_code": 60146745,
+      "version_name": "14.2.0.740629310 leanback",
+      "category": "protected",
+      "reason": "TalkBackService and SwitchAccessService provide accessibility controls. The package declares a shared user.",
+      "features": [
+        "TalkBack",
+        "Switch Access"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. No package changes tested for this version.",
+      "base_apk_sha256": "67431603f10f0749c855b5f8874742b003be4b563d97742c05045752bb596c09"
+    },
+    "com.tcl.magiconnectfree": {
+      "version_code": 10053,
+      "version_name": "1.0.0.53",
+      "category": "review",
+      "reason": "MagiConnect exposes a TV launcher. The effect on phone remote control and casting has not been tested.",
+      "features": [
+        "MagiConnect / T-Cast",
+        "Phone remote control"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. No package changes tested for this version.",
+      "base_apk_sha256": "f5c34ea1d5d355ff77ec40b6b2cc252d7049df8de0c2b2b826872f84d02b7f41"
+    },
+    "com.google.android.apps.tv.dreamx": {
+      "version_code": 559488,
+      "version_name": "3.3.23.1032432035",
+      "category": "protected",
+      "reason": "Backdrop, SmartHomeMainActivity and the DreamService integration extend beyond a screensaver. Keep ambient mode and smart home controls available.",
+      "features": [
+        "Ambient mode",
+        "Smart home controls"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. No package changes tested for this version.",
+      "base_apk_sha256": "fcfc5583114d8090c6944ba085d11d3f1f26a6be9d522819bc406ba35c75d290"
+    },
+    "com.google.android.play.games": {
+      "version_code": 663905470,
+      "version_name": "2025.09.66390 (902601108.902601108-040700)",
+      "category": "review",
+      "reason": "HomeActivity and GameDetailsPanoActivity provide Play Games features. Game sign-in and recovery have not been tested on this version.",
+      "features": [
+        "Google Play Games"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. No package changes tested for this version.",
+      "base_apk_sha256": "2baf6a7cb23d44bf07f124d9e18a1ad6a2e7a15fc2d357f8c3499447437e8c87"
+    },
+    "com.antena3.atresplayer.tv": {
+      "version_code": 365,
+      "version_name": "4.35.0",
+      "category": "optional",
+      "reason": "Disabling Atresplayer removes access to its player, recommendations and CastConnectionReceiver.",
+      "features": [
+        "Atresplayer playback",
+        "Atresplayer casting"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. User 0 state 0 to 3 to 0 verified. The TV launcher entry disappeared and returned. Playback and other features were not tested.",
+      "base_apk_sha256": "8673dcb7f8a253a9a8ae168bb378b240a621d5718b58e64f978e889f135bc866"
+    },
+    "com.disney.disneyplus": {
+      "version_code": 1796250390,
+      "version_name": "26.22.0+rc3-2026.12.02",
+      "category": "optional",
+      "reason": "Disabling Disney+ removes the TV app and its partner launch and credential integration.",
+      "features": [
+        "Disney+ playback",
+        "Disney+ partner integration"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. User 0 state 0 to 3 to 0 verified. The TV launcher entry disappeared and returned. Playback and other features were not tested.",
+      "base_apk_sha256": "748d82a66cd26e14a7050845cbcea4e77ba5b7e321e610ef889ef406b9362a66"
+    },
+    "com.google.android.videos": {
+      "version_code": 44015257,
+      "version_name": "4.40.15.23-tv",
+      "category": "protected",
+      "reason": "TvInputService and VideoPreviewInputService integrate Google TV content with TV inputs. Disabling could affect input and preview functions.",
+      "features": [
+        "Google TV films",
+        "TV input integration",
+        "Video previews"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. No package changes tested for this version.",
+      "base_apk_sha256": "1ab4fb6013336d17c6d86e9b12ccf1eeaad6942b50fb403c9eb2b031576c76bb"
+    },
+    "com.wbd.stream": {
+      "version_code": 1842020077,
+      "version_name": "22.2.0.77",
+      "category": "optional",
+      "reason": "Disabling Max removes TV playback, background media controls and Watch Next integration.",
+      "features": [
+        "Max / HBO Max playback",
+        "Max recommendations"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. User 0 state 0 to 3 to 0 verified. The TV launcher entry disappeared and returned. Playback and other features were not tested.",
+      "base_apk_sha256": "48663cb299eac34fd5f5f34ebc607c6019b5cac1adbb1bf6ea029d585e5a0323"
+    },
+    "com.netflix.ninja": {
+      "version_code": 29003,
+      "version_name": "13.2.5 build 29003",
+      "category": "optional",
+      "reason": "Disabling Netflix removes playback, recommendations and the NetflixKeyReceiver for the dedicated remote button.",
+      "features": [
+        "Netflix playback",
+        "Netflix remote button",
+        "Netflix recommendations"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. User 0 state 0 to 3 to 0 verified. The TV launcher entry disappeared and returned. Playback and other features were not tested.",
+      "base_apk_sha256": "46079701577bccac24cae96a68536322b4e94a6a0a32bc56e5ae28750e024f0a"
+    },
+    "com.amazon.amazonvideo.livingroom": {
+      "version_code": 606024150,
+      "version_name": "6.24.15+v16.0.1.422-allAbis",
+      "category": "optional",
+      "reason": "Disabling Prime Video removes its TV launcher and recommendation integration.",
+      "features": [
+        "Prime Video playback",
+        "Prime Video recommendations"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. User 0 state 0 to 3 to 0 verified. The TV launcher entry disappeared and returned. Playback and other features were not tested.",
+      "base_apk_sha256": "a587ab8b6b6a866f25ab61b2f00dbfdb558359eb8dd1a6c4d405d89586f16fab"
+    },
+    "com.spotify.tv.android": {
+      "version_code": 149442892,
+      "version_name": "9.2.8.2972",
+      "category": "optional",
+      "reason": "Disabling Spotify removes its TV player, media browser and media button integration.",
+      "features": [
+        "Spotify playback",
+        "Spotify media controls"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. User 0 state 0 to 3 to 0 verified. The TV launcher entry disappeared and returned. Playback and other features were not tested.",
+      "base_apk_sha256": "809c30bfc9b40639702f265b2abec8f82f7b748a04b84c41816a357552d13a79"
+    },
+    "com.google.android.youtube.tv": {
+      "version_code": 803302320,
+      "version_name": "8.03.302",
+      "category": "optional",
+      "reason": "Disabling YouTube removes TV playback, media search and recommendations. Keep it for YouTube Music playback.",
+      "features": [
+        "YouTube playback",
+        "YouTube search",
+        "YouTube Music playback"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. User 0 state 0 to 3 to 0 verified. The TV launcher entry disappeared and returned. Playback and other features were not tested.",
+      "base_apk_sha256": "f96c268ffbc5c3fb66b0f965ac2212330d384e922e1386e09ecb0b4b3a645c7a"
+    },
+    "com.google.android.youtube.tvmusic": {
+      "version_code": 112007300,
+      "version_name": "1.12.07",
+      "category": "optional",
+      "reason": "Disabling YouTube Music removes its TV launcher and media search entry.",
+      "features": [
+        "YouTube Music launcher",
+        "YouTube Music search"
+      ],
+      "verification": "observed",
+      "provenance": "ADB package metadata and component review on one AS12 TV. User 0 state 0 to 3 to 0 verified. The TV launcher entry disappeared and returned. Playback and other features were not tested.",
+      "base_apk_sha256": "b907ec6dbb1ee4ac17a0af3a9eaf95f60a7a932245965fa546c1f8191f98fd7e"
+    }
+  }
+}

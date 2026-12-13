@@ -17,7 +17,7 @@ VALID_CATEGORIES = {'protected', 'optional', 'review'}
 FORBIDDEN_PROFILE_KEYS = {'hardware_id', 'serial', 'device_id', 'mac_address'}
 
 
-def load_catalog(user_profiles_dir: Path | None = None):
+def load_catalog(user_profiles_dir: Path | None = None, *, profile_errors: list[str] | None = None):
     root = Path(__file__).parent / 'data'
     catalog = json.loads((root / 'catalog.json').read_text(encoding='utf-8'))
     catalog['profiles'] = [
@@ -29,11 +29,15 @@ def load_catalog(user_profiles_dir: Path | None = None):
             for path in sorted(user_dir.glob('*.json')):
                 try:
                     profile = json.loads(path.read_text(encoding='utf-8'))
-                except (OSError, ValueError):
+                except (OSError, ValueError) as error:
+                    if profile_errors is not None:
+                        profile_errors.append(f'{path.name}: {error}')
                     continue
-                candidate = {**catalog, 'profiles': [profile]}
-                if not validate_catalog(candidate):
+                errors = validate_catalog({**catalog, 'profiles': [profile]})
+                if not errors:
                     catalog['profiles'].append(profile)
+                elif profile_errors is not None:
+                    profile_errors.extend(f'{path.name}: {error}' for error in errors)
     return catalog
 
 
@@ -78,8 +82,12 @@ def validate_catalog(catalog: dict) -> list[str]:
         leaked = FORBIDDEN_PROFILE_KEYS.intersection(profile.keys())
         if leaked:
             errors.append(f'{label}: must not contain per-device identifiers {sorted(leaked)}.')
-        for control_id in profile.get('privacy_controls', []):
-            if control_id not in CONTROLS:
+        controls = profile.get('privacy_controls', [])
+        if not isinstance(controls, list):
+            errors.append(f'{label}: privacy_controls must be a list.')
+            controls = []
+        for control_id in controls:
+            if not isinstance(control_id, str) or control_id not in CONTROLS:
                 errors.append(f'{label}: unknown privacy control {control_id!r}.')
         rules = profile.get('rules')
         if not isinstance(rules, dict) or not rules:
@@ -91,8 +99,13 @@ def validate_catalog(catalog: dict) -> list[str]:
             if not isinstance(rule, dict):
                 errors.append(f'{label}: rule for {pkg} must be a dict.')
                 continue
-            if rule.get('category') not in VALID_CATEGORIES:
+            if not isinstance(rule.get('category'), str) or rule['category'] not in VALID_CATEGORIES:
                 errors.append(f'{label}: invalid category {rule.get("category")!r} for {pkg}.')
+            if 'base_apk_sha256' in rule and (
+                not isinstance(rule['base_apk_sha256'], str)
+                or not re.fullmatch(r'[0-9a-f]{64}', rule['base_apk_sha256'])
+            ):
+                errors.append(f'{label}: invalid base_apk_sha256 for {pkg}.')
             if type(rule.get('version_code')) is not int:
                 errors.append(f'{label}: version_code must be int for {pkg}.')
             if not isinstance(rule.get('version_name'), str) or not rule['version_name'].strip():
@@ -183,7 +196,7 @@ def parse_package(name, text):
     global_permissions = text[: users.start()] if users else text
     user_zero = re.search(r'^[ \t]*User 0:.*?(?=^[ \t]*User \d+:|\Z)', text, re.M | re.S)
     permission_text = global_permissions + (user_zero[0] if user_zero else '')
-    return {
+    package = {
         'package': name,
         'version_code': find(r'\bversionCode=(\d+)', int),
         'version_name': find(r'\bversionName=([^\r\n]+)'),
@@ -205,6 +218,11 @@ def parse_package(name, text):
         'limitations': [],
         'evidence': [],
     }
+    if any(package[k] is None for k in ('version_code', 'version_name', 'enabled_state', 'uid')):
+        package['limitations'].append('Incomplete package metadata or user 0 state.')
+    if not user_zero or not re.search(r'\binstalled=true\b', user_zero[0].splitlines()[0]):
+        package['limitations'].append('Installation for Android user 0 could not be confirmed.')
+    return package
 
 
 def match_guidance(package, device, catalog):
@@ -224,10 +242,15 @@ def match_guidance(package, device, catalog):
         if not all(device.get(k) and device[k] == profile.get(k) for k in ('manufacturer', 'product', 'fingerprint')):
             continue
         rule = profile.get('rules', {}).get(package['package'])
-        if not rule or any(
-            package.get(k) != rule.get(k) or package.get(k) is None for k in ('version_code', 'version_name')
-        ):
+        if not rule:
             continue
+        if result['guidance_level'] != 'exact_firmware' and all(
+            package.get(k) is not None for k in ('version_code', 'version_name')
+        ):
+            result['version_mismatch'] = True
+        if any(package.get(k) != rule.get(k) or package.get(k) is None for k in ('version_code', 'version_name')):
+            continue
+        result.pop('version_mismatch', None)
         if result['category'] != 'protected':
             result['category'] = rule['category']
         result.update(
@@ -236,6 +259,9 @@ def match_guidance(package, device, catalog):
             features=rule.get('features', result['features']),
         )
         result['reason'] = rule.get('reason', '')
+        result['provenance'] = rule.get('provenance', '')
+        if 'base_apk_sha256' in rule:
+            result['reference_base_apk_sha256'] = rule['base_apk_sha256']
         result['reviewed_selectors'] = rule.get('reviewed_selectors', [])
         result['disable_eligible'] = (
             result['category'] == 'optional'
@@ -282,8 +308,6 @@ def scan(adb, serial, catalog, *, on_progress=None, cancel=None):
                 for s in adb.shell(serial, ['pm', 'path', name]).splitlines()
                 if s.startswith('package:')
             ]
-            if any(p[k] is None for k in ('version_code', 'version_name', 'enabled_state', 'uid')):
-                p['limitations'].append('Incomplete package metadata or user 0 state.')
         except (RuntimeError, ValueError) as e:
             p['limitations'].append(str(e))
         if p['limitations']:
@@ -351,6 +375,8 @@ def device_health(adb, serial) -> dict | None:
 
 def diff_inventories(before: dict, after: dict) -> dict:
     """Compare two inventories to detect app state changes, updates, and OTA/privacy drift."""
+    if any(inv.get('status') == 'cancelled' or inv.get('errors') for inv in (before, after)):
+        raise ValueError('Cannot compare cancelled or inconsistent scans. Scan again.')
     b_dev = before.get('device') or {}
     a_dev = after.get('device') or {}
     firmware_changes = {}
@@ -406,9 +432,18 @@ def diff_inventories(before: dict, after: dict) -> dict:
     b_priv = {c['control_id']: c for c in before.get('privacy_controls', []) if 'control_id' in c}
     a_priv = {c['control_id']: c for c in after.get('privacy_controls', []) if 'control_id' in c}
     privacy_changes = []
+    privacy_unavailable = []
     for cid in sorted(set(b_priv) | set(a_priv)):
-        bv = b_priv.get(cid, {}).get('current_value')
-        av = a_priv.get(cid, {}).get('current_value')
+        if any(
+            cid not in controls
+            or 'current_value' not in controls[cid]
+            or controls[cid].get('read_status', 'complete') != 'complete'
+            for controls in (b_priv, a_priv)
+        ):
+            privacy_unavailable.append(cid)
+            continue
+        bv = b_priv[cid]['current_value']
+        av = a_priv[cid]['current_value']
         if bv != av:
             privacy_changes.append(
                 {
@@ -431,6 +466,7 @@ def diff_inventories(before: dict, after: dict) -> dict:
         'state_changes': state_changes,
         'version_changes': version_changes,
         'privacy_changes': privacy_changes,
+        'privacy_unavailable': privacy_unavailable,
         'summary': {
             'added': len(added),
             'removed': len(removed),
