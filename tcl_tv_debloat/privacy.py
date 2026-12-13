@@ -6,26 +6,22 @@ CONTROLS = {
     'tcl_bi_reporting': {
         'key': 'gdpr_user_action',
         'label': 'TCL BI reporting',
-        'purpose': 'Close the reviewed TCL BI SDK consent gate.',
+        'purpose': 'Set the TCL BI consent flag to 0.',
         'scope_note': 'This setting covers the reviewed BI SDK. Other TCL reporting paths, messages, Google/apps and queued reports are not verified by this control.',
-        'reason': 'The reviewed SDK defaults to allowing reporting when this flag is absent. Its GDPR interceptor blocks its reporting path when the flag is 0.',
+        'reason': 'Change the TCL BI consent flag. Network effects are unverified.',
         'features': ['TCL BI usage reporting; other senders and queued data are not covered'],
         'owners': ['com.tcl.ttvs'],
-        'evidence': [
-            'TTVS DeviceUtils.getGDPR: Global.getInt(gdpr_user_action, 1); DataReport observer; GDPRInterceptor.shouldIntercept. Static audit 2026-10-10.'
-        ],
+        'evidence': [],
     },
     'tcl_diagnostics': {
         'key': 'tcl_diagnostic_status',
         'label': 'TCL diagnostics',
         'purpose': 'Disable the reviewed TCL diagnostic consent flag.',
         'scope_note': "This setting covers the reviewed diagnostic collector. It does not switch off all device logging or other applications' reporting.",
-        'reason': 'The TCL consent API writes this flag and the reviewed TTVS diagnostic collector checks consent before starting. This does not cover every log or Google sender.',
+        'reason': 'Change the TCL diagnostic consent flag. Network effects are unverified.',
         'features': ['TCL diagnostic collection in the reviewed path'],
         'owners': ['com.tcl.ttvs', 'com.tcl.useragreement'],
-        'evidence': [
-            'UserAgreement OverseaApiImpl.setDiagnosticStatus; ConfigConst.DIAGNOSTIC_ENABLE; TTVS diagnostic collector. Static audit 2026-10-10.'
-        ],
+        'evidence': [],
     },
 }
 
@@ -50,28 +46,35 @@ def read_flags(adb, serial):
     return result
 
 
-def reviewed_owners(control_id, device, packages, catalog):
-    definition = CONTROLS[control_id]
-    current = {p['package']: p for p in packages}
+def _matching_profiles(control_id, device, catalog):
     if device.get('active_user') != 0:
-        return None
+        return
     for profile in catalog.get('profiles', []):
         if control_id not in profile.get('privacy_controls', []):
             continue
         if not all(device.get(k) and device[k] == profile.get(k) for k in ('manufacturer', 'product', 'fingerprint')):
             continue
-        versions = {}
-        for name in definition['owners']:
+        ids = profile['privacy_controls'] if profile.get('privacy_requires_all_owners') else [control_id]
+        yield profile, {name for ident in ids for name in CONTROLS[ident]['owners']}
+
+
+def _reviewed_profile(control_id, device, packages, catalog):
+    current = {p['package']: p for p in packages}
+    for profile, required in _matching_profiles(control_id, device, catalog):
+        for name in required:
             p = current.get(name, {})
             rule = profile.get('rules', {}).get(name, {})
             if p.get('limitations') or any(
                 p.get(k) is None or p[k] != rule.get(k) for k in ('version_code', 'version_name')
             ):
                 break
-            versions[name] = {k: p[k] for k in ('version_code', 'version_name')}
         else:
-            return versions
-    return None
+            # Profile prerequisites are checked live. Preserve the per-control journal format.
+            return profile, {
+                name: {k: current[name][k] for k in ('version_code', 'version_name')}
+                for name in CONTROLS[control_id]['owners']
+            }
+    return {}, None
 
 
 def snapshot(adb, serial, device, packages, catalog):
@@ -83,7 +86,7 @@ def snapshot(adb, serial, device, packages, catalog):
         diagnostic = str(e)
     result = []
     for ident, definition in CONTROLS.items():
-        versions = reviewed_owners(ident, device, packages, catalog)
+        profile, versions = _reviewed_profile(ident, device, packages, catalog)
         value = flags.get(definition['key'])
         valid = not diagnostic and value in (None, '0', '1')
         item = {
@@ -99,19 +102,12 @@ def snapshot(adb, serial, device, packages, catalog):
             'guidance_level': 'exact_firmware' if versions is not None else 'unknown',
             'verification': 'observed' if versions is not None else 'unreviewed',
         }
+        finding = profile.get('privacy_evidence', {}).get(ident)
+        if finding:
+            item['reason'] = finding['reason']
+            item['evidence'] = list(finding['evidence'])
         if ident == 'tcl_bi_reporting' and versions is not None:
-            for profile in catalog.get('profiles', []):
-                if ident not in profile.get('privacy_controls', []):
-                    continue
-                if not all(device.get(k) == profile.get(k) for k in ('manufacturer', 'product', 'fingerprint')):
-                    continue
-                if any(
-                    any(profile.get('rules', {}).get(owner, {}).get(k) != v for k, v in version.items())
-                    for owner, version in versions.items()
-                ):
-                    continue
-                item['related_paths'] = copy.deepcopy(profile.get('reporting_paths', []))
-                break
+            item['related_paths'] = copy.deepcopy(profile.get('reporting_paths', []))
         result.append(item)
     return result
 
@@ -136,11 +132,9 @@ def validate_change(c, mode):
 def verify_live_owners(adb, serial, c, device, catalog):
     from .inventory import parse_package
 
-    packages = [
-        parse_package(name, adb.shell(serial, ['dumpsys', 'package', name]))
-        for name in CONTROLS[c['control_id']]['owners']
-    ]
-    versions = reviewed_owners(c['control_id'], device, packages, catalog)
+    required = {name for _, names in _matching_profiles(c['control_id'], device, catalog) for name in names}
+    packages = [parse_package(name, adb.shell(serial, ['dumpsys', 'package', name])) for name in sorted(required)]
+    _, versions = _reviewed_profile(c['control_id'], device, packages, catalog)
     if versions is None or versions != c['owner_versions']:
         raise ValueError('Privacy control firmware or owner version changed. Scan again.')
 

@@ -2,7 +2,7 @@
 
 Select **Reduce TCL reporting** to review only reporting controls. Under **Advanced**, the shortcut **Reduce TCL tracking now** runs a fresh scan and applies supported TCL BI and diagnostic flags. It saves verified recovery and verifies each value. It makes zero package changes. You can also select individual controls alongside package choices through the standard preview and apply flow. These controls do not prove that all tracking, logs, cookies, or queued reports stopped.
 
-Automatic reporting changes are available only for the reviewed TCL Android 12 firmware profiles and exact versions of the owner TCL applications. You can scan other TVs, but these switches stay disabled until their firmware is reviewed. Core TTVS stays enabled because it provides device services, updates, and casting.
+Automatic reporting changes are available only for the reviewed TCL Android 12 firmware profiles and exact versions of the owner TCL applications. You can scan other TVs, but these switches stay disabled until their firmware is reviewed. On the 55C655, both controls require both TTVS and UserAgreement. On the 55P6K, BI requires TTVS and diagnostics requires both apps. Core TTVS stays enabled because it provides device services, updates, and casting.
 
 | Control | Device-wide setting | Reviewed behavior |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Changing these flags does not prove that every service stops sending data. Other
 
 A value of `0` displays as already off. An absent key displays as not set, not off. Unexpected values and read failures block automatic changes.
 
-The scan reads only these two settings. It does not dump all device settings. Execution checks hardware identity, firmware, active user, owner application versions, and current values before any write. It checks each setting again immediately before writing and verifies the result. Failed or interrupted commands keep a recovery journal.
+ADB returns the global settings list so the tool can distinguish a missing key from a literal `null`. The inventory retains only the two TCL values from that list. Execution checks hardware identity, firmware, active user, owner application versions, and current values before any write. It checks each setting again immediately before writing and verifies the result. Failed or interrupted commands keep a recovery journal.
 
 Restoration returns the exact initial value. If a key was absent initially, restoration deletes the key. It does not invent an initial value of `1`. A later value outside the initial and applied values blocks restoration. The tool cannot detect another process that writes the same value after apply. Reporting settings apply device-wide, while package changes apply to Android user 0.
 

@@ -78,13 +78,32 @@ def validate_catalog(catalog: dict) -> list[str]:
         leaked = FORBIDDEN_PROFILE_KEYS.intersection(profile.keys())
         if leaked:
             errors.append(f'{label}: must not contain per-device identifiers {sorted(leaked)}.')
-        for control_id in profile.get('privacy_controls', []):
-            if control_id not in CONTROLS:
+        controls = profile.get('privacy_controls', [])
+        if not isinstance(controls, list):
+            errors.append(f'{label}: privacy_controls must be a list.')
+            controls = []
+        for control_id in controls:
+            if not isinstance(control_id, str) or control_id not in CONTROLS:
                 errors.append(f'{label}: unknown privacy control {control_id!r}.')
         rules = profile.get('rules')
         if not isinstance(rules, dict) or not rules:
             errors.append(f'{label}: rules must be a non-empty mapping.')
             continue
+        if not isinstance(profile.get('privacy_requires_all_owners', False), bool):
+            errors.append(f'{label}: privacy_requires_all_owners must be a bool.')
+        findings = profile.get('privacy_evidence', {})
+        if not isinstance(findings, dict):
+            errors.append(f'{label}: privacy_evidence must be a mapping.')
+            findings = {}
+        for ident, finding in findings.items():
+            if (
+                ident not in controls
+                or not isinstance(finding, dict)
+                or not isinstance(finding.get('reason'), str)
+                or not isinstance(finding.get('evidence'), list)
+                or not all(isinstance(item, str) for item in finding['evidence'])
+            ):
+                errors.append(f'{label}: invalid privacy evidence for {ident!r}.')
         for pkg, rule in rules.items():
             if not isinstance(pkg, str) or not PACKAGE.fullmatch(pkg):
                 errors.append(f'{label}: invalid package name {pkg!r}.')

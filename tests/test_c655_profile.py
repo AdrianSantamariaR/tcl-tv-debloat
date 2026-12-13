@@ -1,8 +1,14 @@
 import copy
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from tcl_tv_debloat.inventory import load_catalog, match_guidance
+from tcl_tv_debloat.inventory import load_catalog, match_guidance, scan
+from tcl_tv_debloat.plans import build_plan, build_restore_plan, execute_plan
 from tcl_tv_debloat.privacy import snapshot
+from tcl_tv_debloat.store import Store
+from tests.support import fake_adb
 
 
 class SettingsReader:
@@ -39,9 +45,20 @@ class C655ProfileTests(unittest.TestCase):
         ]
 
     def controls(self, device=None, packages=None):
-        return snapshot(SettingsReader(), 'fixture', device or self.device, packages or self.packages, self.catalog)
+        return snapshot(
+            SettingsReader(),
+            'fixture',
+            self.device if device is None else device,
+            self.packages if packages is None else packages,
+            self.catalog,
+        )
 
     def test_only_privacy_controls_are_eligible(self):
+        self.assertEqual({c['control_id'] for c in self.controls()}, {'tcl_bi_reporting', 'tcl_diagnostics'})
+        self.assertTrue(all('55C655' in c['evidence'][0] for c in self.controls()))
+        profile = next(p for p in self.catalog['profiles'] if p['fingerprint'] == self.device['fingerprint'])
+        self.assertEqual(set(profile['rules']), {p['package'] for p in self.packages})
+        self.assertTrue(all(rule['category'] == 'protected' for rule in profile['rules'].values()))
         self.assertTrue(all(control['eligible'] for control in self.controls()))
         for package in self.packages:
             guidance = match_guidance(package, self.device, self.catalog)
@@ -52,9 +69,54 @@ class C655ProfileTests(unittest.TestCase):
         other_device = {**self.device, 'fingerprint': self.device['fingerprint'] + '-other'}
         self.assertFalse(any(control['eligible'] for control in self.controls(device=other_device)))
 
-        other_packages = copy.deepcopy(self.packages)
-        other_packages[0]['version_code'] += 1
-        self.assertFalse(any(control['eligible'] for control in self.controls(packages=other_packages)))
+        for i in range(2):
+            self.assertFalse(any(c['eligible'] for c in self.controls(packages=[self.packages[i]])))
+            for key, value in [('version_code', 1), ('version_name', 'different'), ('limitations', ['partial'])]:
+                other = copy.deepcopy(self.packages)
+                other[i][key] = value
+                with self.subTest(owner=i, key=key):
+                    self.assertFalse(any(c['eligible'] or c['evidence'] for c in self.controls(packages=other)))
+
+    def test_p6k_bi_still_requires_only_ttvs(self):
+        profile = next(p for p in self.catalog['profiles'] if p['product'] == 'G10_4K_GB_NF_32BIT')
+        owner = {'package': 'com.tcl.ttvs', **profile['rules']['com.tcl.ttvs']}
+        bi, diagnostics = self.controls(device={**profile, 'active_user': 0}, packages=[owner])
+        self.assertTrue(bi['eligible'])
+        self.assertIn('GDPRInterceptor', bi['evidence'][0])
+        self.assertFalse(diagnostics['eligible'])
+
+    def test_bi_rechecks_useragreement_and_round_trip_restores_absence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            adb, path = fake_adb(root)
+            store = Store(root / 'store')
+            data = json.loads(path.read_text())
+            data['props']['ro.product.name'] = self.device['product']
+            data['props']['ro.build.fingerprint'] = self.device['fingerprint']
+            data['packages'] = {p['package']: {**p, 'enabled': 0} for p in self.packages}
+            data['settings'] = {'tcl_diagnostic_status': '1'}
+            path.write_text(json.dumps(data))
+            inv = scan(adb, 'fixture-tv', self.catalog)
+            plan = build_plan(inv, {}, ['tcl_bi_reporting'])
+            store.save('plans', plan)
+            changed = copy.deepcopy(data)
+            changed['packages']['com.tcl.useragreement']['version_code'] += 1
+            path.write_text(json.dumps(changed))
+            with self.assertRaisesRegex(ValueError, 'owner version'):
+                execute_plan(adb, store, self.catalog, plan)
+            self.assertEqual(json.loads(path.read_text()), changed)
+            path.write_text(json.dumps(data))
+            plan = build_plan(inv, {}, ['tcl_bi_reporting', 'tcl_diagnostics'])
+            store.save('plans', plan)
+            journal = execute_plan(adb, store, self.catalog, plan)
+            self.assertEqual(journal['status'], 'complete')
+            self.assertEqual(
+                json.loads(path.read_text())['settings'], {'gdpr_user_action': '0', 'tcl_diagnostic_status': '0'}
+            )
+            undo = build_restore_plan(scan(adb, 'fixture-tv', self.catalog), journal)
+            store.save('plans', undo)
+            self.assertEqual(execute_plan(adb, store, self.catalog, undo)['status'], 'complete')
+            self.assertEqual(json.loads(path.read_text()), data)
 
 
 if __name__ == '__main__':

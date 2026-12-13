@@ -19,7 +19,7 @@
       "features": [
         "TCL core services"
       ],
-      "provenance": "On-device metadata and static bytecode review; settings applied and restored. Network behavior and persistence across reboot not verified."
+      "provenance": "On-device metadata and static bytecode review. Both flags were applied, restored and applied again. Both remained 0 after one reboot on one TV. Network effects unverified."
     },
     "com.tcl.useragreement": {
       "version_code": 10927,
@@ -30,17 +30,22 @@
       "features": [
         "TCL privacy and consent"
       ],
-      "provenance": "On-device metadata and static bytecode review; settings applied and restored. Network behavior and persistence across reboot not verified."
+      "provenance": "On-device metadata and static bytecode review. Both flags were applied, restored and applied again. Both remained 0 after one reboot on one TV. Network effects unverified."
     }
   },
-  "reporting_paths": [
-    {
-      "id": "other_reporting",
-      "label": "Other TCL reporting paths",
-      "owner": "com.tcl.ttvs",
-      "summary": "Other reporting paths and queued data were not tested.",
-      "feature_impact": "No additional control confirmed.",
-      "evidence_level": "static_code"
+  "privacy_requires_all_owners": true,
+  "privacy_evidence": {
+    "tcl_bi_reporting": {
+      "reason": "On this build, TTVS reads the BI flag with a default of 1 and observes changes. Network effects are unverified.",
+      "evidence": [
+        "55C655 AS07, TTVS 106512: q.b.e(Context) reads gdpr_user_action. DataReport observes changes."
+      ]
+    },
+    "tcl_diagnostics": {
+      "reason": "UserAgreement writes the diagnostic flag. A TTVS diagnostic path reads it. Network effects are unverified.",
+      "evidence": [
+        "55C655 AS07, UserAgreement 10927: OverseaApiImpl.setDiagnosticStatus writes tcl_diagnostic_status. TTVS 106512 reads it."
+      ]
     }
-  ]
+  }
 }
