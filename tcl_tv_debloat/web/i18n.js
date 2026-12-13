@@ -9,11 +9,20 @@
     '#choose-heading': '¿Qué quieres hacer?',
     '#refresh-devices': 'Actualizar',
     '#discover-tvs': 'Buscar en la red',
+    '#review-recovery': 'Primero se guarda y comprueba la recuperación. Si la comprobación falla, se bloquean los cambios. No cubre los datos de las apps ni los restablecimientos de fábrica.',
+    '#undo-help': 'Mantén la TV encendida y conectada. Antes de restaurar, se comprobará su estado.',
+    '#quick-privacy': 'Reducir ahora la telemetría de TCL',
+    '#quick-details > summary': 'Aplicar los ajustes de telemetría con un clic',
+    '#quick-details > p': 'Escanea la TV, aplica los ajustes compatibles y guarda la recuperación. Las apps quedan intactas.',
+    '#stale-prompt p': 'Actualiza el inventario antes de preparar otros cambios.',
+    '#refresh-stale': 'Actualizar la TV',
+    '#download-plan': 'Descargar el plan o registro en JSON',
+    '#download-restore': 'Descargar el programa de restauración',
     '#preview': 'Revisar cambios',
     '#edit-selection': 'Volver',
     '#continue-scan': 'Hacer más cambios',
     '#undo-latest': 'Deshacer estos cambios',
-    '#restore-preview': 'Revisar deshacer',
+    '#restore-preview': 'Revisar la restauración',
     '#refresh-history': 'Actualizar',
     '#compare-scans': 'Comparar escaneos',
     '#rescan': 'Reescanear TV',
@@ -83,6 +92,7 @@
 
     const btn = document.getElementById('lang-toggle');
     if (btn) btn.textContent = mode === 'es' ? 'EN' : 'ES';
+    window.dispatchEvent(new Event('tv-language'));
   }
 
   window.addEventListener('DOMContentLoaded', () => {

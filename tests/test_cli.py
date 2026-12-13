@@ -121,6 +121,16 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(main(['history']), 0)
                 hist = json.loads(out.getvalue())
                 self.assertEqual([j['id'] for j in hist['journals']], [plan['id']])
+                self.assertFalse(hist['journals'][0]['legacy_recovery'])
+            app.store.save('plans', {**plan, 'status': 'complete'})
+            with (
+                patch('tcl_tv_debloat.cli.make_app', return_value=app),
+                patch('sys.stdout', new_callable=io.StringIO) as out,
+            ):
+                self.assertEqual(main(['history']), 0)
+                legacy = json.loads(out.getvalue())['journals'][0]
+                self.assertTrue(legacy['legacy_recovery'])
+                self.assertFalse(legacy['recovery_verified'])
             self.assertEqual(main(['export-profile', '--inventory', str(inv_file), '--out', str(draft_file)]), 0)
             draft = json.loads(draft_file.read_text(encoding='utf-8'))
             self.assertNotIn('hardware_id', draft)

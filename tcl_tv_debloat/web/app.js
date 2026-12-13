@@ -98,6 +98,9 @@ function changeCount(value) { return (value.changes?.length || 0) + (value.setti
 function settingState(value) { return value === null ? 'Not set (defaults may allow reporting)' : value === '0' ? 'Off (0)' : value === '1' ? 'On (1)' : 'Value unavailable'; }
 function privacyEligible(control) { return control.eligible && control.read_status === 'complete' && [null,'1'].includes(control.current_value) && !inventory?.coverage.stale; }
 function hasRecoveryRecord(value) { return !!value && ['running','complete','failed','cancelled'].includes(value.status) && (value.recovery_status === undefined || value.recovery_status === 'verified'); }
+function legacyRecovery(value) {
+  return hasRecoveryRecord(value) && value.recovery_status === undefined && value.recovery_digest === undefined;
+}
 function wasAttempted(value, change) {
   return !['cancelled','failed'].includes(value.status) || change.outcome !== 'pending';
 }
@@ -353,7 +356,12 @@ function renderPackages() {
   updateSelection();
 }
 function invalidateSnapshot(journal) {
-  if (!inventory || journal.device.serial !== inventory.device.serial || !changeCount(journal) || journal.status === 'preview') return;
+  if (!inventory || !changeCount(journal) || journal.status === 'preview') return;
+  const previous = inventory.device, current = journal.device;
+  const sameTV = previous.hardware_id && current.hardware_id
+    ? previous.hardware_id === current.hardware_id
+    : previous.serial === current.serial;
+  if (!sameTV) return;
   inventory.coverage.stale = true; selection = {}; privacySelection.clear();
   if (plan?.status === 'preview') { plan = null; showStage('choose',false); }
   for (const p of inventory.packages) { p.disable_eligible = false; }
@@ -366,6 +374,24 @@ function updateSelection() {
   $('preview').disabled = busy || quickActionRunning || !inventory || !!inventory.coverage.stale || !selectedCount();
   $('clear-selection').disabled = busy || quickActionRunning || !selectedCount();
 }
+function localizePlan() {
+  if (!plan) return;
+  const es = document.documentElement.lang === 'es', restoring = plan.mode === 'restore';
+  const review = restoring ? ['Review what to undo','Revisa qué quieres deshacer'] : ['Review your changes','Revisa los cambios'];
+  const action = restoring ? ['Restore these changes','Restaurar estos cambios'] : ['Apply changes','Aplicar cambios'];
+  $('plan-title').textContent = review[Number(es)];
+  $('execute').textContent = action[Number(es)];
+  if (plan.status === 'preview') return;
+  const attention = $('result-panel').dataset.state === 'attention';
+  const heading = attention ? ['Some changes need attention','Hay cambios que debes revisar'] :
+    restoring ? ['Changes restored','Cambios restaurados'] : ['Changes saved','Cambios guardados'];
+  $('result-heading').textContent = heading[Number(es)];
+  $('recovery-title').textContent = restoring ? (es ? 'Registro de restauración guardado' : 'Restoration record saved') :
+    (es ? 'Punto de recuperación guardado' : 'Recovery point saved');
+  $('download-recovery-label').textContent = restoring ? (es ? 'Descargar JSON de restauración' : 'Download restoration JSON') :
+    (es ? 'Descargar JSON de recuperación' : 'Download recovery JSON');
+}
+window.addEventListener('tv-language', localizePlan);
 function showPlan(value) {
   plan = value;
   const reviewing = value.status === 'preview', restoring = value.mode === 'restore';
@@ -374,7 +400,6 @@ function showPlan(value) {
   for (const id of ['review-tv','result-tv']) $(id).textContent = 'TV: ' + (targetTV ? targetTV + ' · ' : '') + value.device.serial;
   $(reviewing ? 'review-change-list':'result-change-list').append($('changes'));
   $(reviewing ? 'review-details':'result-journal-tools').append($('journal-tools'));
-  $('plan-title').textContent = restoring ? 'Review what to undo':'Review your changes';
   $('review-summary').textContent = restoring ? 'Return to the recorded states. Conflicting later changes block restoration.' : (value.changes?.length || 0) + ' apps · ' + (value.setting_changes?.length || 0) + ' reporting settings';
   $('plan-meta').textContent = value.status + ' · ' + changeCount(value) + ' changes · Android user 0 · Reporting settings: device-wide · ' + value.identity_assurance + ' · Plan ' + value.id + (value.source_plan_id ? ' · Source ' + value.source_plan_id : '');
   $('changes').replaceChildren();
@@ -403,42 +428,40 @@ function showPlan(value) {
     const evidence = el('details'); evidence.append(el('summary','Technical details'),el('pre',JSON.stringify(c,null,2))); row.append(evidence); $('changes').append(row);
   }
   if (!changes.length) $('changes').append(el('p','No effective changes: the selected apps and reporting settings already have the requested states.'));
-  $('execute').textContent = restoring ? 'Restore these changes':'Apply changes';
   functionalChecks.show(value,inventory);
   if (!reviewing) {
     resultJournal = value;
     const verified = changes.filter(c => c.outcome === 'successful').length;
     const unresolved = changes.filter(c => !['successful','unchanged'].includes(c.outcome)).length;
     $('result-panel').dataset.state = unresolved || value.status !== 'complete' ? 'attention' : restoring ? 'restored' : 'ok';
-    $('result-heading').textContent = unresolved || value.status !== 'complete' ? 'Some changes need attention' : restoring ? 'Changes restored':'Changes saved';
     $('result-summary').textContent = verified + ' changes verified' + (unresolved || value.status !== 'complete' ? ' · ' + value.status + '. See change details.' : '.');
     $('undo-latest').hidden = !canUndo(value) || !changes.length;
     $('undo-help').hidden = !canUndo(value) || !changes.length;
     $('result-recovery').hidden = !hasRecoveryRecord(value) || !changes.length;
     if (value.status === 'recovery_failed') $('result-summary').textContent = 'No TV changes were sent. Recovery could not be saved and checked. Rescan before preparing a new plan.';
     if (value.status === 'recovery_invalid') $('result-summary').textContent = 'This recovery record is damaged or cannot be checked. Restore using an undamaged original recovery JSON.';
-    $('recovery-title').textContent = restoring ? 'Restoration record saved' : 'Recovery point saved';
     $('recovery-scope').textContent = restoring ? 'Restoration log only. To undo the original changes, use their recovery point in History.' : 'App states and reporting settings only. Accounts, app data and factory resets are not backed up.';
     $('recovery-command').hidden = restoring;
-    $('download-recovery-label').textContent = restoring ? 'Download restoration JSON' : 'Download recovery JSON';
     const savedAt = value.recovery_saved_at || value.started_at || value.created_at;
-    $('recovery-meta').textContent = 'Saved ' + new Date(savedAt).toLocaleString();
+    $('recovery-meta').textContent = 'Saved ' + new Date(savedAt).toLocaleString() +
+      (legacyRecovery(value) ? ' · Legacy record without a checksum. Check the original states before restoring.' : '');
     $('recovery-path').textContent = privateDataDir ? privateDataDir + '/plans/' + value.id + '.json' : 'Journal ' + value.id;
     $('download-recovery').disabled = busy || !changes.length;
     $('download-recovery-zip').hidden = restoring || !canUndo(value);
     $('download-recovery-zip').disabled = busy || !canUndo(value) || !changes.length;
   }
+  localizePlan();
   showStage(reviewing ? 'review':'result'); setBusy(busy);
 }
 async function historyList() {
   const journals = await api('plans'); const old = $('source-journal').value; $('source-journal').replaceChildren(el('option','Choose a saved apply journal')); $('source-journal').firstChild.value = ''; $('history').replaceChildren();
   for (const j of journals) {
     if (canUndo(j)) { const option = el('option',(j.device.model || j.device.serial) + ' · ' + new Date(j.created_at).toLocaleString() + ' · ' + changeCount(j) + ' changes'); option.value = j.id; $('source-journal').append(option); }
-    const row = el('div',undefined,'history-row'), button = el('button','View'); row.dataset.mode = j.mode; row.dataset.status = j.status; row.append(el('span',(j.device.model || 'TV') + ' · ' + j.device.serial + ' · ' + (j.status === 'preview' ? 'Preview' : !hasRecoveryRecord(j) ? 'Recovery unavailable' : j.mode === 'restore' ? 'Restoration' : 'Recovery point') + ' · ' + j.status + ' · ' + changeCount(j) + ' changes · ' + new Date(j.recovery_saved_at || j.created_at).toLocaleString()),button); button.addEventListener('click',() => { $('history-details').open = false; showPlan(j); }); $('history').append(row);
+    const row = el('div',undefined,'history-row'), button = el('button','View'); row.dataset.mode = j.mode; row.dataset.status = j.status; row.append(el('span',(j.device.model || 'TV') + ' · ' + j.device.serial + ' · ' + (j.status === 'preview' ? 'Preview' : !hasRecoveryRecord(j) ? 'Recovery unavailable' : legacyRecovery(j) ? 'Legacy record without checksum' : j.mode === 'restore' ? 'Restoration' : 'Recovery point') + ' · ' + j.status + ' · ' + changeCount(j) + ' changes · ' + new Date(j.recovery_saved_at || j.created_at).toLocaleString()),button); button.addEventListener('click',() => { $('history-details').open = false; showPlan(j); }); $('history').append(row);
   }
   if (journals.some(j => j.id === old)) $('source-journal').value = old;
   if (!journals.length) $('history').append(el('p','No saved changes yet.'));
-  if (inventory) for (const journal of journals) if ((journal.finished_at || journal.started_at || journal.created_at) > inventory.captured_at) invalidateSnapshot(journal);
+  if (inventory) for (const journal of journals) if (Date.parse(journal.finished_at || journal.started_at || journal.created_at) > Date.parse(inventory.captured_at)) invalidateSnapshot(journal);
   try { populateDiffSelectors(await api('sessions')); } catch { /* ignore if sessions unavailable */ }
 }
 function download(name, content) { const url = URL.createObjectURL(new Blob([content], {type:'text/plain'})); const anchor = el('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url),1000); }

@@ -514,3 +514,32 @@ test('audit and profile exports use the selected saved session and shared server
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('history follows hardware identity across address changes and labels legacy records', async () => {
+  const inv = snapshot([control('tcl_bi_reporting','1')]);
+  inv.device.hardware_id = 'same-fixture';
+  const journal = {...preview([], [settingChange]), status:'complete',
+    device:{serial:'new-address', hardware_id:'same-fixture'}, created_at:'2026-10-10T12:15:00+02:00'};
+  const { page, errors } = await openApp(inv, preview(), [journal]);
+  await page.locator('#stale-prompt').waitFor();
+  assert.match(await page.locator('#history').innerText(), /Legacy record without checksum/);
+  await page.locator('#history button').click();
+  assert.match(await page.locator('#recovery-meta').innerText(), /without a checksum/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Spanish confirmation keeps the restore action distinct from apply', async () => {
+  const plan = {...preview([], [{...settingChange, action:'restore', before:'0', after:null}]), mode:'restore'};
+  const { page, errors } = await openApp(snapshot([control('tcl_bi_reporting','1')]), plan);
+  await page.locator('#privacy-tcl_bi_reporting').check();
+  await page.locator('#preview').click();
+  await page.locator('#execute').waitFor();
+  await page.locator('#lang-toggle').click();
+  assert.equal(await page.locator('#execute').innerText(), 'Restaurar estos cambios');
+  assert.match(await page.locator('#review-recovery').innerText(), /bloquean los cambios/);
+  await page.locator('#lang-toggle').click();
+  assert.equal(await page.locator('#execute').innerText(), 'Restore these changes');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
