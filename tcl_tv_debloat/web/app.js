@@ -104,7 +104,13 @@ function changeCount(value) { return (value.changes?.length || 0) + (value.setti
 function settingState(value) { return value === null ? 'Not set (defaults may allow reporting)' : value === '0' ? 'Off (0)' : value === '1' ? 'On (1)' : 'Value unavailable'; }
 function privacyEligible(control) { return control.eligible && control.read_status === 'complete' && [null,'1'].includes(control.current_value) && !inventory?.coverage.stale; }
 function hasRecoveryRecord(value) { return !!value && ['running','complete','failed','cancelled'].includes(value.status) && (value.recovery_status === undefined || value.recovery_status === 'verified'); }
-function canUndo(value) { return hasRecoveryRecord(value) && value.mode === 'apply'; }
+function wasAttempted(value, change) {
+  return !['cancelled','failed'].includes(value.status) || change.outcome !== 'pending';
+}
+function canUndo(value) {
+  return hasRecoveryRecord(value) && value.mode === 'apply' &&
+    [...(value.changes || []), ...(value.setting_changes || [])].some(c => wasAttempted(value, c));
+}
 function clearSelection() { selection = {}; privacySelection.clear(); suggestionsActive = false; plan = null; $('preview-panel').hidden = true; functionalChecks.hide(); $('suggest-apps-status').textContent = 'Select a goal to prepare reviewed changes.'; resetBasicGuidance(); }
 async function api(path, payload) {
   const response = await fetch('/api/' + path, {method:payload === undefined ? 'GET':'POST', headers:{'X-Session-Token':token, 'Content-Type':'application/json'}, ...(payload === undefined ? {} : {body:JSON.stringify(payload)})});
@@ -388,7 +394,7 @@ function showPlan(value) {
       const description = reviewing ? (restoring ? 'Restore original state: ' + (stateNames[c.after] || 'recorded') + '.' : 'This app is unavailable while disabled. Its data stays on the TV.') : c.outcome === 'successful' ? (restoring ? 'Original state restored and checked.':'Disabled and checked.') : 'Result: ' + c.outcome;
       row.append(el('p',description,'impact-note'));
       if (reviewing && !restoring && c.reason) row.append(el('p',c.reason));
-      if (!reviewing && canUndo(value)) {
+      if (!reviewing && canUndo(value) && wasAttempted(value, c)) {
         const undoOne = el('button', 'Undo this app', 'ghost sm');
         undoOne.dataset.undoPackage = c.package;
         undoOne.addEventListener('click', async () => { try { await prepareUndo(value.id, [c.package]); } catch (problem) { error(problem); } });

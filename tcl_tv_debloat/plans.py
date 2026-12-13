@@ -98,12 +98,23 @@ def build_plan(inv, selection, privacy_selection=None):
     return plan
 
 
+def _attempted_changes(journal):
+    # A running legacy journal may have lost the response before saving an outcome.
+    if journal.get('status') not in ('failed', 'cancelled'):
+        return journal
+    attempted = journal.copy()
+    for key in ('changes', 'setting_changes'):
+        attempted[key] = [c for c in journal.get(key, []) if c.get('outcome') != 'pending']
+    return attempted
+
+
 def build_restore_plan(inv, journal, packages=None):
     if journal.get('mode') != 'apply' or journal.get('status') == 'preview':
         raise ValueError('Select a saved apply journal that has started.')
     if not verified_recovery(journal):
         raise ValueError('Select a journal with verified recovery.')
     same_device(journal['device'], inv['device'])
+    journal = _attempted_changes(journal)
     plan = base_plan(inv, 'restore', journal['id'])
     current = {p['package']: p for p in inv['packages']}
     selected = set(packages) if packages is not None else {c['package'] for c in journal['changes']}
@@ -261,11 +272,7 @@ def _apply_package_change(adb, serial, c, label, index, total, on_progress):
         raise RuntimeError('State verification failed.')
 
 
-def _apply_setting_change(adb, serial, plan, now, catalog, c, label, index, total, on_progress):
-    same_device(plan['device'], identity(adb, serial))
-    verify_live_owners(adb, serial, c, now, catalog)
-    if read_flags(adb, serial)[c['key']] != c['before']:
-        raise ValueError('Stale privacy setting before mutation.')
+def _apply_setting_change(adb, serial, c, label, index, total, on_progress):
     args = ['settings', '--user', '0', 'delete' if c['after'] is None else 'put', 'global', c['key']]
     if c['after'] is not None:
         args.append(c['after'])
@@ -320,6 +327,7 @@ def execute_plan(adb, store, catalog, plan, *, on_progress=None, cancel=None):
             if not verified_recovery(source):
                 raise ValueError('Select a journal with verified recovery.')
             same_device(source['device'], now)
+            source = _attempted_changes(source)
         _preflight_packages(adb, serial, plan, now, catalog, source)
         _preflight_settings(adb, serial, plan, now, catalog, source)
         journal = _save_recovery_point(store, plan, on_progress)
@@ -341,12 +349,29 @@ def execute_plan(adb, store, catalog, plan, *, on_progress=None, cancel=None):
             if cancel and cancel.is_set():
                 journal['status'] = 'cancelled'
                 break
+            # A different app version, TV or active user can appear during a long batch.
+            try:
+                live = identity(adb, serial)
+                same_device(plan['device'], live)
+                if kind == 'package':
+                    _preflight_packages(adb, serial, {**plan, 'changes': [c]}, live, catalog, source)
+                else:
+                    verify_live_owners(adb, serial, c, live, catalog)
+                    if read_flags(adb, serial)[c['key']] != c['before']:
+                        raise ValueError('Stale privacy setting before mutation.')
+            except (ValueError, RuntimeError) as error:
+                c['diagnostic'] = f'Command not sent. {error}'
+                journal['status'] = 'failed'
+                break
+            if cancel and cancel.is_set():
+                journal['status'] = 'cancelled'
+                break
             try:
                 # Durable pending entry already exists before sending this command.
                 if kind == 'package':
                     _apply_package_change(adb, serial, c, label, n, len(work), on_progress)
                 else:
-                    _apply_setting_change(adb, serial, plan, now, catalog, c, label, n, len(work), on_progress)
+                    _apply_setting_change(adb, serial, c, label, n, len(work), on_progress)
                 c['outcome'] = 'successful'
             except (ValueError, RuntimeError) as e:
                 c['outcome'] = 'uncertain'

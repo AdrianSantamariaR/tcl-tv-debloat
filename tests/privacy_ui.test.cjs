@@ -487,3 +487,14 @@ test('language toggle switches UI between English and Spanish cleanly', async ()
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('cancelled changes that were never sent are absent from undo actions', async () => {
+  const pkg = { ...packageRecord, before: 0, after: 3, outcome: 'pending' };
+  const journal = { ...preview([pkg], [settingChange]), status: 'cancelled', recovery_status: 'verified' };
+  const { page, errors } = await openApp(null, preview(), [journal]);
+  await page.locator('#history button').first().click();
+  assert.equal(await page.locator('[data-undo-package]').count(), 0);
+  assert.equal(await page.locator('#undo-latest').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
