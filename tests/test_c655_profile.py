@@ -78,9 +78,18 @@ class C655ProfileTests(unittest.TestCase):
                     self.assertFalse(any(c['eligible'] or c['evidence'] for c in self.controls(packages=other)))
 
     def test_p6k_bi_still_requires_only_ttvs(self):
-        profile = next(p for p in self.catalog['profiles'] if p['product'] == 'G10_4K_GB_NF_32BIT')
-        owner = {'package': 'com.tcl.ttvs', **profile['rules']['com.tcl.ttvs']}
-        bi, diagnostics = self.controls(device={**profile, 'active_user': 0}, packages=[owner])
+        device = {
+            'manufacturer': 'TCL',
+            'product': 'G10_4K_GB_NF_32BIT',
+            'fingerprint': 'TCL/G10_4K_GB_NF_32BIT/G10:12/STT2.230203.001/AS12:user/release-keys',
+            'active_user': 0,
+        }
+        owner = {
+            'package': 'com.tcl.ttvs',
+            'version_code': 105006,
+            'version_name': '10.50.06_61f413c_251029_overseaTV',
+        }
+        bi, diagnostics = self.controls(device=device, packages=[owner])
         self.assertTrue(bi['eligible'])
         self.assertIn('GDPRInterceptor', bi['evidence'][0])
         self.assertFalse(diagnostics['eligible'])
