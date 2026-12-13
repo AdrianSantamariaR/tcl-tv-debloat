@@ -70,7 +70,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.mutations(), [])
 
     def test_all_preflight_identity_state_version_and_user_before_writes(self):
-        for mode in ['fingerprint', 'hardware_id', 'user', 'state', 'version']:
+        for mode in ['fingerprint', 'hardware_id', 'user', 'state', 'version', 'uninstalled']:
             p = self.save_plan()
             original = self.state.read_text()
             d = json.loads(original)
@@ -82,6 +82,8 @@ class PlanTests(unittest.TestCase):
                 d['user'] = 10
             elif mode == 'state':
                 d['packages']['com.example.optional']['enabled'] = 1
+            elif mode == 'uninstalled':
+                d['packages']['com.example.optional']['installed'] = False
             else:
                 d['packages']['com.example.optional']['version_code'] = 8
             self.state.write_text(json.dumps(d))

@@ -196,7 +196,7 @@ def parse_package(name, text):
     global_permissions = text[: users.start()] if users else text
     user_zero = re.search(r'^[ \t]*User 0:.*?(?=^[ \t]*User \d+:|\Z)', text, re.M | re.S)
     permission_text = global_permissions + (user_zero[0] if user_zero else '')
-    return {
+    package = {
         'package': name,
         'version_code': find(r'\bversionCode=(\d+)', int),
         'version_name': find(r'\bversionName=([^\r\n]+)'),
@@ -218,6 +218,11 @@ def parse_package(name, text):
         'limitations': [],
         'evidence': [],
     }
+    if any(package[k] is None for k in ('version_code', 'version_name', 'enabled_state', 'uid')):
+        package['limitations'].append('Incomplete package metadata or user 0 state.')
+    if not user_zero or not re.search(r'\binstalled=true\b', user_zero[0].splitlines()[0]):
+        package['limitations'].append('Installation for Android user 0 could not be confirmed.')
+    return package
 
 
 def match_guidance(package, device, catalog):
@@ -303,8 +308,6 @@ def scan(adb, serial, catalog, *, on_progress=None, cancel=None):
                 for s in adb.shell(serial, ['pm', 'path', name]).splitlines()
                 if s.startswith('package:')
             ]
-            if any(p[k] is None for k in ('version_code', 'version_name', 'enabled_state', 'uid')):
-                p['limitations'].append('Incomplete package metadata or user 0 state.')
         except (RuntimeError, ValueError) as e:
             p['limitations'].append(str(e))
         if p['limitations']:

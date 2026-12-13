@@ -165,6 +165,8 @@ def _preflight_packages(adb, serial, plan, now, catalog, source):
         seen.add(c['package'])
         live = parse_package(c['package'], adb.shell(serial, ['dumpsys', 'package', c['package']]))
         valid_package(live)
+        if live['limitations']:
+            raise ValueError('Incomplete live package state for user 0. Scan again.')
         if any(live[k] != expected[k] for k in ('enabled_state', 'version_code', 'version_name')):
             raise ValueError('Stale preview: ' + c['package'] + '. Scan and preview again.')
         if plan['mode'] == 'apply':
@@ -268,7 +270,11 @@ def _apply_package_change(adb, serial, c, label, index, total, on_progress):
             }
         )
     live = parse_package(c['package'], adb.shell(serial, ['dumpsys', 'package', c['package']]))
-    if live['enabled_state'] != c['after']:
+    if (
+        live['limitations']
+        or live['enabled_state'] != c['after']
+        or any(live[k] != c[k] for k in ('version_code', 'version_name'))
+    ):
         raise RuntimeError('State verification failed.')
 
 

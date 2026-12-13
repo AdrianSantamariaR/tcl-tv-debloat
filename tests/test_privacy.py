@@ -190,12 +190,16 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(subset.get('setting_changes', []), [])
 
     def test_live_owner_update_and_read_failure_block_before_package_mutation(self):
-        for case in ['owner', 'read']:
+        for case in ['owner', 'read', 'uninstalled', 'missing_state']:
             p = self.preview(packages={'com.example.optional': 'disable'})
             original = self.state.read_text()
             d = json.loads(original)
             if case == 'owner':
                 d['packages']['com.tcl.ttvs']['version_name'] = 'other'
+            elif case == 'uninstalled':
+                d['packages']['com.tcl.useragreement']['installed'] = False
+            elif case == 'missing_state':
+                d['packages']['com.tcl.ttvs']['enabled'] = None
             else:
                 d['fail_settings_read'] = True
             self.state.write_text(json.dumps(d))
