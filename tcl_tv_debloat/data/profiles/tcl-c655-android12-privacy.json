@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "name": "TCL 55C655 Android 12 privacy controls",
+  "manufacturer": "TCL",
+  "product": "G10_4K_GB",
+  "fingerprint": "TCL/G10_4K_GB/G10:12/STT2.230203.001/AS07:user/release-keys",
+  "verification": "observed",
+  "privacy_controls": [
+    "tcl_bi_reporting",
+    "tcl_diagnostics"
+  ],
+  "rules": {
+    "com.tcl.ttvs": {
+      "version_code": 106512,
+      "version_name": "10.65.12_0c7383a_261112_overseaTV",
+      "category": "protected",
+      "verification": "observed",
+      "reason": "Core service retained. The privacy controls were examined on this device; no package disabling is enabled.",
+      "features": [
+        "TCL core services"
+      ],
+      "provenance": "On-device metadata and static bytecode review. Both flags were applied, restored and applied again. Both remained 0 after one reboot on one TV. Network effects unverified."
+    },
+    "com.tcl.useragreement": {
+      "version_code": 10927,
+      "version_name": "1.09.27_7c74d6d_240624",
+      "category": "protected",
+      "verification": "observed",
+      "reason": "Core service retained. The privacy controls were examined on this device; no package disabling is enabled.",
+      "features": [
+        "TCL privacy and consent"
+      ],
+      "provenance": "On-device metadata and static bytecode review. Both flags were applied, restored and applied again. Both remained 0 after one reboot on one TV. Network effects unverified."
+    }
+  },
+  "privacy_requires_all_owners": true,
+  "privacy_evidence": {
+    "tcl_bi_reporting": {
+      "reason": "On this build, TTVS reads the BI flag with a default of 1 and observes changes. Network effects are unverified.",
+      "evidence": [
+        "55C655 AS07, TTVS 106512: q.b.e(Context) reads gdpr_user_action. DataReport observes changes."
+      ]
+    },
+    "tcl_diagnostics": {
+      "reason": "UserAgreement writes the diagnostic flag. A TTVS diagnostic path reads it. Network effects are unverified.",
+      "evidence": [
+        "55C655 AS07, UserAgreement 10927: OverseaApiImpl.setDiagnosticStatus writes tcl_diagnostic_status. TTVS 106512 reads it."
+      ]
+    }
+  }
+}

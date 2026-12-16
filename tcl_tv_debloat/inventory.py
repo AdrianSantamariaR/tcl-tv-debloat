@@ -93,6 +93,21 @@ def validate_catalog(catalog: dict) -> list[str]:
         if not isinstance(rules, dict) or not rules:
             errors.append(f'{label}: rules must be a non-empty mapping.')
             continue
+        if not isinstance(profile.get('privacy_requires_all_owners', False), bool):
+            errors.append(f'{label}: privacy_requires_all_owners must be a bool.')
+        findings = profile.get('privacy_evidence', {})
+        if not isinstance(findings, dict):
+            errors.append(f'{label}: privacy_evidence must be a mapping.')
+            findings = {}
+        for ident, finding in findings.items():
+            if (
+                ident not in controls
+                or not isinstance(finding, dict)
+                or not isinstance(finding.get('reason'), str)
+                or not isinstance(finding.get('evidence'), list)
+                or not all(isinstance(item, str) for item in finding['evidence'])
+            ):
+                errors.append(f'{label}: invalid privacy evidence for {ident!r}.')
         for pkg, rule in rules.items():
             if not isinstance(pkg, str) or not PACKAGE.fullmatch(pkg):
                 errors.append(f'{label}: invalid package name {pkg!r}.')

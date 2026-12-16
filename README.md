@@ -4,7 +4,7 @@ TCL TV Debloat is a local tool for TCL Google TV devices. It lets you examine in
 
 The tool runs on your computer through a browser or the command line. It uses ADB to communicate with the TV. It does not require root access, firmware flashing, an account, or a remote server.
 
-**Public beta:** The first reviewed profile is for a TCL 55P6K with Android 12. You can scan other Google TV and Android TV devices if they support an authorized ADB connection. Package and reporting changes require exact reviewed firmware and application versions.
+**Public beta:** Reviewed profiles cover a TCL 55P6K and privacy controls on a TCL 55C655, both with Android 12. You can scan other Google TV and Android TV devices if they support an authorized ADB connection. Package and reporting changes require exact reviewed firmware and application versions.
 
 ## Functions
 

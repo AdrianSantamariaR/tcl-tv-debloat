@@ -1668,5 +1668,19 @@
       "feature_impact": "Keep protected: blocking it could affect component updates.",
       "evidence_level": "static_code"
     }
-  ]
+  ],
+  "privacy_evidence": {
+    "tcl_bi_reporting": {
+      "reason": "The reviewed SDK defaults to allowing reporting when this flag is absent. Its GDPR interceptor blocks its reporting path when the flag is 0.",
+      "evidence": [
+        "TTVS DeviceUtils.getGDPR: Global.getInt(gdpr_user_action, 1); DataReport observer; GDPRInterceptor.shouldIntercept. Static audit 2026-10-10."
+      ]
+    },
+    "tcl_diagnostics": {
+      "reason": "The TCL consent API writes this flag and the reviewed TTVS diagnostic collector checks consent before starting. This does not cover every log or Google sender.",
+      "evidence": [
+        "UserAgreement OverseaApiImpl.setDiagnosticStatus; ConfigConst.DIAGNOSTIC_ENABLE; TTVS diagnostic collector. Static audit 2026-10-10."
+      ]
+    }
+  }
 }
